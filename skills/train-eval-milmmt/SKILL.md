@@ -84,6 +84,19 @@ artifacts\.venv-milmmt\Scripts\python.exe tools\milmmt-dataset-builder\train_mil
 - Pair CPO examples with **on-policy KL anchors** (the base checkpoint's own outputs on 6-direction general replay + glossary/style-glossary anchors) to guarantee `0 / 24` general regressions.
 - Always sweep CPO delta scaling (`a50`, `a60`, `a75`, `lw40-75`) via `merge_lora_layerwise.py` instead of blindly shipping `a100` (which can overshoot into distractor/loop regressions). Empirically, `a50` (`Q8_0` + lossless `BF16 -> imatrix Q5_K_M`) broke `4B` from `85.0%` SFT up to `90.0–91.3%` with `0/182` stability failures and `0/24` general regressions.
 
+### 4.2 1B Three-Stage Breakthrough Recipe (6-Direction Full-FT → Model Soup → CPO → 4B→1B Online Top-K KD)
+
+Because `1B` LoRA (`r=16`, `13M` params) plateaus around `60/80 (75.0%)` and struggles with long English prose (`5ddb5185`), use the verified 3-stage pipeline to reallocate MiLMMT-46-1B's 40 unused languages into our 6 directions:
+
+1. **Stage 1 — 6-Direction Transformer-Only Full-FT (`train_milmmt_1b_fullft.py`)**:
+   - Freeze `embed_tokens` / `lm_head` (`302M`) and train all 26 Transformer decoder layers (`698M` params) on a 6-direction-only distilled corpus (`~48k` rows: official FFXIV + `12B` general 6-dir + `4B CPO` long EN prose & unique-source 8-register style; zero unused languages). `MaskedLMTrainer` keeps peak VRAM around `6.8 GiB`.
+2. **Stage 2 — Base ↔ Full-FT Uniform Model Soup (`soup_fullft_layerwise.py`) + Distractor-Safe CPO (`train_milmmt_cpo.py`)**:
+   - Interpolate `0.20 * Base + 0.80 * Full-FT` (`a80:0.80:0.80`) to eliminate Full-FT distractor leaks (`1/25 -> 0/25`) and restore general EN clause completeness (prefer uniform soup over layer-wise alpha on dense Full-FT).
+   - Run On-Policy CPO-SimPO on `soup-a80` with **~100 distractor-safe KL anchors** (general sentences + unrelated FFXIV glossary pairs) alongside 6-direction general anchors, then sweep merge alpha (`a50`, `a58`). This locks `0/25` distractor across all alphas and reaches `70/80 (87.5%)`.
+3. **Stage 3 — True Online Top-64 Logit Distillation (`train_milmmt_online_kd.py`)**:
+   - Load frozen `4B CPO a50` (`bf16`, vision tower stripped, logits sliced to `[:262144]`) and `1B` (`bf16` + `LoRA r=32, alpha=64`) simultaneously (`~10.2 GiB` peak VRAM) with 65-bin (Top-64 + Tail) Generalized JSD (`T=1.5`) over mixed teacher-forced (`0.8*JSD + 0.2*CE`) + on-policy GKD student rollouts (`1.0*JSD`, zero CE).
+   - Merge sweep (`a40`, `a60`, `a80`) reached **`72/80 (90.0%)`** on `a80 Q8_0` (`1.00 GiB`) with every register `>= 8/10`, `0/182` stability failures, `0/25` distractor, and `0/24` general regressions. On `1B`, prefer `Q8_0` (`1.00 GiB`) over `Q5_K_M` (`0.79 GiB`) as the primary artifact.
+
 ## 5. Merging and quantization
 
 1. **Merge sweep (`tools/milmmt-dataset-builder/merge_lora_layerwise.py`)**:
