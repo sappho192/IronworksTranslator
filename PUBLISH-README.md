@@ -67,8 +67,8 @@ Upload these Stable Velopack files from `Releases` to a normal GitHub release:
 Upload these Beta Velopack files from `Releases\beta` to a GitHub prerelease:
 
 - `Sappho192.IronworksTranslator-beta-Setup.exe`
-- `Sappho192.IronworksTranslator-{VERSION}-beta.N-full.nupkg`
-- `Sappho192.IronworksTranslator-{VERSION}-beta.N-delta.nupkg` when generated
+- `Sappho192.IronworksTranslator-{VERSION}-beta.N-beta-full.nupkg`
+- `Sappho192.IronworksTranslator-{VERSION}-beta.N-beta-delta.nupkg` when generated
 - `releases.beta.json`
 
 Optional generated files such as `Sappho192.IronworksTranslator-win-Portable.zip`, `assets.win.json`, and `RELEASES` are not required for the in-app updater.

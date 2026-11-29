@@ -78,8 +78,9 @@ if ([string]::IsNullOrWhiteSpace($DownloadDir)) {
 New-Item -ItemType Directory -Force -Path $DownloadDir | Out-Null
 
 try {
+    $nupkgChannelSuffix = if ($ReleaseChannel -eq "Beta") { "-$channel" } else { "" }
     $requiredAssets = @(
-        "Sappho192.IronworksTranslator-$Version-full.nupkg",
+        "Sappho192.IronworksTranslator-$Version$nupkgChannelSuffix-full.nupkg",
         "Sappho192.IronworksTranslator-$channel-Setup.exe",
         "releases.$channel.json"
     )
@@ -88,7 +89,9 @@ try {
     $crossChannelAssets = @(
         $uploadedNames | Where-Object {
             $_ -eq "releases.$oppositeChannel.json" -or
-            $_ -eq "Sappho192.IronworksTranslator-$oppositeChannel-Setup.exe"
+            $_ -eq "Sappho192.IronworksTranslator-$oppositeChannel-Setup.exe" -or
+            ($ReleaseChannel -eq "Stable" -and ($_ -like "*-beta-full.nupkg" -or $_ -like "*-beta-delta.nupkg")) -or
+            ($ReleaseChannel -eq "Beta" -and ($_ -like "*-full.nupkg" -or $_ -like "*-delta.nupkg") -and $_ -notlike "*-beta-full.nupkg" -and $_ -notlike "*-beta-delta.nupkg")
         }
     )
 

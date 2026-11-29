@@ -123,8 +123,9 @@ if (-not $SkipProvenanceCheck) {
         [bool]$provenanceSummary.allBuiltDllsMatchCache
 }
 
-$fullNupkgName = "Sappho192.IronworksTranslator-$Version-full.nupkg"
-$deltaNupkgName = "Sappho192.IronworksTranslator-$Version-delta.nupkg"
+$nupkgChannelSuffix = if ($ReleaseChannel -eq "Beta") { "-$channel" } else { "" }
+$fullNupkgName = "Sappho192.IronworksTranslator-$Version$nupkgChannelSuffix-full.nupkg"
+$deltaNupkgName = "Sappho192.IronworksTranslator-$Version$nupkgChannelSuffix-delta.nupkg"
 $setupExeName = "Sappho192.IronworksTranslator-$channel-Setup.exe"
 $releasesJsonName = "releases.$channel.json"
 $fullNupkgPath = Join-Path $ReleaseDir $fullNupkgName
