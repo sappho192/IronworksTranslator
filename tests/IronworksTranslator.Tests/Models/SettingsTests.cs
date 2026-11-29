@@ -170,10 +170,18 @@ public class SettingsTests
         Assert.Equal(0, MiLMMTModelProfiles.GetSelectableModelSizeIndex(MiLMMTModelSize.Ironworks_1B));
         Assert.Equal(1, MiLMMTModelProfiles.GetSelectableModelSizeIndex(MiLMMTModelSize.Ironworks_4B));
 
+        Assert.Equal(
+            [MiLMMTQuantization.Q5_K_M, MiLMMTQuantization.Q8_0],
+            MiLMMTModelProfiles.SelectableQuantizations);
+        Assert.Equal(0, MiLMMTModelProfiles.GetSelectableQuantizationIndex(MiLMMTQuantization.Q5_K_M));
+        Assert.Equal(1, MiLMMTModelProfiles.GetSelectableQuantizationIndex(MiLMMTQuantization.Q8_0));
+
         Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0));
-        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q4_K_M));
-        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q4_K_M));
+        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q5_K_M));
+        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M));
         Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q8_0));
+        Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q4_K_M));
+        Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q4_K_M));
         Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.MiLMMT_1B, MiLMMTQuantization.Q8_0));
         Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.MiLMMT_4B, MiLMMTQuantization.Q4_K_M));
         Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.MiLMMT_12B, MiLMMTQuantization.Q4_K_M));
@@ -184,52 +192,58 @@ public class SettingsTests
         Assert.Equal(MiLMMTModelSize.Ironworks_4B, MiLMMTModelProfiles.GetFallbackModelSize(MiLMMTModelSize.MiLMMT_12B));
 
         Assert.Equal(MiLMMTQuantization.Q8_0, MiLMMTModelProfiles.GetDefaultQuantization(MiLMMTModelSize.Ironworks_1B));
-        Assert.Equal(MiLMMTQuantization.Q4_K_M, MiLMMTModelProfiles.GetDefaultQuantization(MiLMMTModelSize.Ironworks_4B));
+        Assert.Equal(MiLMMTQuantization.Q5_K_M, MiLMMTModelProfiles.GetDefaultQuantization(MiLMMTModelSize.Ironworks_4B));
 
-        var profile = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q4_K_M);
+        var profile = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
         Assert.Contains("huggingface.co", profile.DownloadUrl);
         Assert.EndsWith(profile.FileName, profile.FilePath);
     }
 
     [Fact]
-    public void MiLMMTModelProfiles_ExposeOfficialV02ModelsAndRetireStockMiLMMT()
+    public void MiLMMTModelProfiles_ExposeOfficialV03ModelsAndRetirePriorModels()
     {
         var iw1bQ8 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0);
-        Assert.Equal("Ironworks Translator 1B v0.2 Q8_0", iw1bQ8.DisplayName);
-        Assert.Equal("sappho192/ironworks-translator-1b-v0.2", iw1bQ8.Repository);
-        Assert.Equal("ironworks-translator-1b-v0.2.Q8_0.gguf", iw1bQ8.FileName);
-        Assert.Equal(1069305088, iw1bQ8.FileSize);
-        Assert.Equal("981e606ddfd368ec81bd6a74717587e69feb577be70f45298d43f703555b6a91", iw1bQ8.Sha256);
-        Assert.EndsWith("ironworks-translator-1b-v0.2", iw1bQ8.DirectoryPath);
+        Assert.Equal("Ironworks Translator 1B v0.3 Q8_0", iw1bQ8.DisplayName);
+        Assert.Equal("sappho192/ironworks-translator-1b-v0.3", iw1bQ8.Repository);
+        Assert.Equal("ironworks-translator-1b-v0.3.Q8_0.gguf", iw1bQ8.FileName);
+        Assert.Equal(1069305120, iw1bQ8.FileSize);
+        Assert.Equal("61dc6b62abde0004c3fa44027506612ff9d36134e3f867a0068d476e80479a37", iw1bQ8.Sha256);
+        Assert.EndsWith("ironworks-translator-1b-v0.3", iw1bQ8.DirectoryPath);
         Assert.True(iw1bQ8.SupportsGlossaryPrompt);
         Assert.True(iw1bQ8.SupportsStylePrompt);
         Assert.True(iw1bQ8.Supports(TranslationLanguageCode.German));
         Assert.True(iw1bQ8.Supports(TranslationLanguageCode.French));
 
-        var iw1bQ4 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q4_K_M);
-        Assert.Equal("Ironworks Translator 1B v0.2 Q4_K_M", iw1bQ4.DisplayName);
-        Assert.Equal(806056960, iw1bQ4.FileSize);
-        Assert.Equal("4c2fd57f958feb39c3576dc109f3860925c1abf2aed5b7bb203ded25779722ae", iw1bQ4.Sha256);
-        Assert.True(iw1bQ4.SupportsGlossaryPrompt);
-        Assert.True(iw1bQ4.SupportsStylePrompt);
+        var iw1bQ5 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q5_K_M);
+        Assert.Equal("Ironworks Translator 1B v0.3 Q5_K_M", iw1bQ5.DisplayName);
+        Assert.Equal(851344672, iw1bQ5.FileSize);
+        Assert.Equal("841efaf257644adead942c949dfd5ade6666e87d0a6879f7e07354e06c31a02a", iw1bQ5.Sha256);
+        Assert.True(iw1bQ5.SupportsGlossaryPrompt);
+        Assert.True(iw1bQ5.SupportsStylePrompt);
 
-        var iw4bQ4 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q4_K_M);
-        Assert.Equal("Ironworks Translator 4B v0.2 Q4_K_M", iw4bQ4.DisplayName);
-        Assert.Equal("sappho192/ironworks-translator-4b-v0.2", iw4bQ4.Repository);
-        Assert.Equal("ironworks-translator-4b-v0.2.Q4_K_M.gguf", iw4bQ4.FileName);
-        Assert.True(iw4bQ4.SupportsGlossaryPrompt);
-        Assert.True(iw4bQ4.SupportsStylePrompt);
+        var iw4bQ5 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
+        Assert.Equal("Ironworks Translator 4B v0.3 Q5_K_M", iw4bQ5.DisplayName);
+        Assert.Equal("sappho192/ironworks-translator-4b-v0.3", iw4bQ5.Repository);
+        Assert.Equal("ironworks-translator-4b-v0.3.Q5_K_M.gguf", iw4bQ5.FileName);
+        Assert.Equal(2829697152, iw4bQ5.FileSize);
+        Assert.Equal("1aa3fe5407d3da23ff86a5b3ba68ef5e0b60483b162f79b15d9d6e6ae43276ce", iw4bQ5.Sha256);
+        Assert.True(iw4bQ5.SupportsGlossaryPrompt);
+        Assert.True(iw4bQ5.SupportsStylePrompt);
 
         var iw4bQ8 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q8_0);
-        Assert.Equal("Ironworks Translator 4B v0.2 Q8_0", iw4bQ8.DisplayName);
-        Assert.Equal("ironworks-translator-4b-v0.2.Q8_0.gguf", iw4bQ8.FileName);
+        Assert.Equal("Ironworks Translator 4B v0.3 Q8_0", iw4bQ8.DisplayName);
+        Assert.Equal("ironworks-translator-4b-v0.3.Q8_0.gguf", iw4bQ8.FileName);
+        Assert.Equal(4130400864, iw4bQ8.FileSize);
+        Assert.Equal("4a9d37b6d9a088add03dbfc567acea01f9968cc272620f919cb04ef795f8510d", iw4bQ8.Sha256);
         Assert.True(iw4bQ8.SupportsGlossaryPrompt);
         Assert.True(iw4bQ8.SupportsStylePrompt);
 
         var retiredFallbacks = MiLMMTModelProfiles.Retired
             .Where(profile => profile.AllowTemporaryFallback)
             .ToArray();
-        Assert.Equal(14, retiredFallbacks.Length);
+        Assert.Equal(18, retiredFallbacks.Length);
+        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.2.Q8_0.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
+        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.2.Q4_K_M.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
         Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
         Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-4B-v1.0.Q4_K_M.gguf");
         Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-12B-v1.0.Q4_K_M.gguf");
@@ -247,9 +261,11 @@ public class SettingsTests
     }
 
     [Fact]
-    public void MiLMMTModelProfiles_ResolveEffectiveProfile_PrefersV02ThenMatchingNewestFallback()
+    public void MiLMMTModelProfiles_ResolveEffectiveProfile_PrefersV03ThenMatchingNewestFallback()
     {
-        var target4BQ4 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q4_K_M);
+        var target4BQ5 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
+        var retiredIw4Bv02Q4 = MiLMMTModelProfiles.Retired.Single(p =>
+            p.FileName == "ironworks-translator-4b-v0.2.Q4_K_M.gguf");
         var retiredIw4Bv01Q4 = MiLMMTModelProfiles.Retired.Single(p =>
             p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf");
         var retiredStock4Bv10Q4 = MiLMMTModelProfiles.Retired.Single(p =>
@@ -260,22 +276,25 @@ public class SettingsTests
             p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
 
         Assert.Equal(
-            target4BQ4,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ4, p => p == target4BQ4 || p == retiredIw4Bv01Q4));
+            target4BQ5,
+            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == target4BQ5 || p == retiredIw4Bv02Q4));
+        Assert.Equal(
+            retiredIw4Bv02Q4,
+            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredIw4Bv01Q4 || p == retiredIw4Bv02Q4));
         Assert.Equal(
             retiredIw4Bv01Q4,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ4, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv10Q4 || p == retiredIw4Bv01Q4));
+            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv10Q4 || p == retiredIw4Bv01Q4));
         Assert.Equal(
             retiredStock4Bv10Q4,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ4, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv10Q4 || p == retiredStock4Bv01Q8));
+            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv10Q4 || p == retiredStock4Bv01Q8));
         Assert.Equal(
             retiredStock4Bv01Q8,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ4, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv01Q8));
+            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv01Q8));
         Assert.Equal(
             retiredStock1Bv10Q8,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ4, p => p == retiredStock1Bv10Q8));
+            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8));
         Assert.Null(
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ4, _ => false));
+            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, _ => false));
     }
 
     [Fact]
@@ -283,7 +302,7 @@ public class SettingsTests
     {
         var expected = MiLMMTModelProfiles.Get(
             MiLMMTModelSize.Ironworks_4B,
-            MiLMMTQuantization.Q4_K_M);
+            MiLMMTQuantization.Q5_K_M);
 
         var selected = MiLMMTModelProfiles.FindPreferredAvailableProfile(
             MiLMMTModelSize.Ironworks_4B,
@@ -303,13 +322,13 @@ public class SettingsTests
         var selected = MiLMMTModelProfiles.FindPreferredAvailableProfile(
             MiLMMTModelSize.Ironworks_4B,
             MiLMMTQuantization.Q8_0,
-            profile => profile.Quantization is MiLMMTQuantization.Q4_K_M or MiLMMTQuantization.Q8_0);
+            profile => profile.Quantization is MiLMMTQuantization.Q5_K_M or MiLMMTQuantization.Q8_0);
 
         Assert.Equal(expected, selected);
     }
 
     [Fact]
-    public void NormalizeSettings_MigratesRetiredStockMiLMMTSizePreservingSupportedQuantization()
+    public void NormalizeSettings_MigratesRetiredStockMiLMMTSizeAndQ4ToSupportedQuantization()
     {
         var settings4b = IronworksSettings.CreateDefault();
         settings4b.TranslatorSettings!.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_4B;
@@ -323,14 +342,14 @@ public class SettingsTests
         settings12b.TranslatorSettings.MiLMMTQuantization = MiLMMTQuantization.Q4_K_M;
         IronworksSettings.NormalizeSettings(settings12b);
         Assert.Equal(MiLMMTModelSize.Ironworks_4B, settings12b.TranslatorSettings.MiLMMTModelSize);
-        Assert.Equal(MiLMMTQuantization.Q4_K_M, settings12b.TranslatorSettings.MiLMMTQuantization);
+        Assert.Equal(MiLMMTQuantization.Q5_K_M, settings12b.TranslatorSettings.MiLMMTQuantization);
 
         var settings1b = IronworksSettings.CreateDefault();
         settings1b.TranslatorSettings!.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_1B;
         settings1b.TranslatorSettings.MiLMMTQuantization = MiLMMTQuantization.Q4_K_M;
         IronworksSettings.NormalizeSettings(settings1b);
         Assert.Equal(MiLMMTModelSize.Ironworks_1B, settings1b.TranslatorSettings.MiLMMTModelSize);
-        Assert.Equal(MiLMMTQuantization.Q4_K_M, settings1b.TranslatorSettings.MiLMMTQuantization);
+        Assert.Equal(MiLMMTQuantization.Q8_0, settings1b.TranslatorSettings.MiLMMTQuantization);
     }
 
     [Fact]
@@ -338,11 +357,11 @@ public class SettingsTests
     {
         var profile = MiLMMTModelProfiles.Get(
             MiLMMTModelSize.Ironworks_4B,
-            MiLMMTQuantization.Q4_K_M);
+            MiLMMTQuantization.Q5_K_M);
         const ulong gib = 1024UL * 1024UL * 1024UL;
 
         var comfortable = new SystemResourceSnapshot(16 * gib, 8 * gib, null, null, null);
-        var stillComfortable = new SystemResourceSnapshot(16 * gib, 8 * gib + 512UL * 1024UL * 1024UL, null, null, null);
+        var stillComfortable = new SystemResourceSnapshot(16 * gib, 8 * gib + 256UL * 1024UL * 1024UL, null, null, null);
         var tight = new SystemResourceSnapshot(16 * gib, 9 * gib, null, null, null);
         var insufficient = new SystemResourceSnapshot(16 * gib, 13 * gib, null, null, null);
         var unknown = new SystemResourceSnapshot(16 * gib, 8 * gib, null, null, null);

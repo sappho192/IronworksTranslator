@@ -125,6 +125,14 @@ earlier snapshot) once without overwriting it, preserves supported quantization
 choices during migration, and keeps older builds able to read their preserved
 `settings.v4.yaml` or legacy `settings.yaml`.
 
+Version 2.5.0 uses schema 6 (`settings.v6.yaml`) because `MiLMMTQuantization`
+now adds `Q5_K_M` (`Ironworks Translator 1B/4B v0.3` with `Q5_K_M` and `Q8_0`
+as the selectable quantizations, while retiring `v0.2` profiles to temporary
+fallback). It imports `settings.v5.yaml` (or the latest earlier snapshot) once
+without overwriting it, migrates legacy `Q4_K_M` choices to the target size's
+default quantization (`1B -> Q8_0`, `4B -> Q5_K_M`), and keeps older builds
+able to read their preserved `settings.v5.yaml`.
+
 ## Useful Options
 
 ```powershell

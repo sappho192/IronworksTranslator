@@ -2,9 +2,9 @@
   "sourcePath": "D:\\tg-src-3f7c29d",
   "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
   "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
-  "patchPath": "D:\\REPO\\google-translategemma-4b-it-compact\\patches\\llama.cpp\\llamasharp-0.27-milmmt-cuda-minimal.patch",
-  "patchSha256": "d5622f2aa503734caec3d1dcd04ff452552d59a8078f79ee6e844eed1a9bf476",
-  "cmakeSource": "D:\\REPO\\google-translategemma-4b-it-compact\\artifacts\\native\\milmmt-cuda-consumer-forward-ptx-final-build-20260724\\source",
+  "patchPath": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-q5km\\llamasharp-0.27-milmmt-cuda-minimal-q5km.patch",
+  "patchSha256": "6c404e201eb997903d2a9b0b156363d9f6c988bc39780e921dc03f6bafd12534",
+  "cmakeSource": "D:\\tg-cuda-q5km-build\\source",
   "modelProfile": "milmmt-gemma3-q4km",
   "configuration": "Release",
   "cpuIsa": "avx2",
@@ -75,27 +75,27 @@
           {
             "target": "sm_120a",
             "capability": "120a",
-            "count": 59
+            "count": 61
           },
           {
             "target": "sm_61",
             "capability": "61",
-            "count": 59
+            "count": 61
           },
           {
             "target": "sm_75",
             "capability": "75",
-            "count": 59
+            "count": 61
           },
           {
             "target": "sm_86",
             "capability": "86",
-            "count": 59
+            "count": 61
           },
           {
             "target": "sm_89",
             "capability": "89",
-            "count": 59
+            "count": 61
           }
         ],
         "capabilities": [
@@ -111,7 +111,7 @@
           {
             "target": "sm_120",
             "capability": "120",
-            "count": 59
+            "count": 61
           }
         ],
         "capabilities": [
@@ -126,9 +126,9 @@
   },
   "cudaDependencyAudit": {
     "schemaVersion": 1,
-    "dll": "D:\\REPO\\google-translategemma-4b-it-compact\\artifacts\\native\\milmmt-cuda-min-win-x64-consumer-forward-ptx-final-20260724\\ggml-cuda.dll",
+    "dll": "D:\\REPO\\google-translategemma-4b-it-compact\\artifacts\\native\\milmmt-cuda-min-win-x64-q5km-20261129\\ggml-cuda.dll",
     "dumpbinPath": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\dumpbin.exe",
-    "dumpbinVersion": "Microsoft (R) COFF/PE Dumper Version 14.51.36248.0\r\nCopyright (C) Microsoft Corporation.  All rights reserved.",
+    "dumpbinVersion": "Microsoft (R) COFF/PE Dumper Version 14.51.36260.0\r\nCopyright (C) Microsoft Corporation.  All rights reserved.",
     "dependencies": [
       "api-ms-win-crt-convert-l1-1-0.dll",
       "api-ms-win-crt-environment-l1-1-0.dll",
@@ -162,28 +162,28 @@
   "nativeLibraries": [
     {
       "name": "llama.dll",
-      "sha256": "39807fddc54cbf0a7f23ad7ff56ce9acf251ffdc7b733284f03c791314b9bff1",
-      "bytes": 2064896
+      "sha256": "a55fe8c84bbf0eda1cde1d45c8643d5d1e1f818f3a67ed082ed5dc8357145bc8",
+      "bytes": 2053632
     },
     {
       "name": "ggml.dll",
-      "sha256": "187449b704100c008877d841128ebc30dc2e97bb4f01c37455b45db9c3786bf9",
+      "sha256": "085218013dd92d53bab5a5beeeda27ecad8fbe0ef52364089aa6740929c05d18",
       "bytes": 67584
     },
     {
       "name": "ggml-base.dll",
-      "sha256": "6cf5fffec88c999e77fde24e90b0f31c2bae44c669ba8e05588e3dfec5209c1f",
-      "bytes": 617984
+      "sha256": "097a385292e9c6fb158469e0b74bdbcd2e5caf8a6d2e88a2a736f76265035d84",
+      "bytes": 617472
     },
     {
       "name": "ggml-cpu.dll",
-      "sha256": "62e0f5c547fe458e4d6f7b3ad25d17bbad13c3213b0994c757bf212a1aea95e2",
-      "bytes": 881664
+      "sha256": "e1301402e39a935a9d9c8d421719536b1bd58dbc10eb57f7f79cc9f7fcf61180",
+      "bytes": 880640
     },
     {
       "name": "ggml-cuda.dll",
-      "sha256": "7f5e3889be098ae1ef3c48efcf3ef1d5c81fc73dc8232aefdd0a6714939897ad",
-      "bytes": 25134080
+      "sha256": "93ed59e41b59f182bdc7b1f90c76ec8529e72f32390b35835787c2e0158343b7",
+      "bytes": 31887360
     }
   ],
   "visibleDevices": "Use a CUDA device selected by the host runtime; do not claim a CUDA pass without strict probe/native log evidence."

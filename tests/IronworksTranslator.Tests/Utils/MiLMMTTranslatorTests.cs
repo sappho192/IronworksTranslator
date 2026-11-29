@@ -178,7 +178,7 @@ public class MiLMMTTranslatorTests
         var v01Profile = MiLMMTModelProfiles.Retired.Single(p => p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf");
         Assert.True(v01Profile.SupportsGlossaryPrompt);
         Assert.False(v01Profile.SupportsStylePrompt);
-        var v02Profile = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q4_K_M);
+        var v02Profile = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
         Assert.True(v02Profile.SupportsGlossaryPrompt);
         Assert.True(v02Profile.SupportsStylePrompt);
 

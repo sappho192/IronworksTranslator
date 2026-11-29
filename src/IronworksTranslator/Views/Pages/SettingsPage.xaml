@@ -233,7 +233,7 @@
                                             <StackPanel Grid.Column="2">
                                                 <ui:TextBlock Text="{i18n:StringLocalizer settings.translator.engine.milmmt.quantization}" FontTypography="Caption"/>
                                                 <ComboBox Margin="0,4,0,0" Name="cbMiLMMTQuantization"
-                                                    ItemsSource="{extensions:EnumToCollection EnumType={x:Type enums:MiLMMTQuantization}}"
+                                                    ItemsSource="{Binding ViewModel.MiLMMTQuantizationOptions}"
                                                     SelectedValue="{Binding ViewModel.MiLMMTQuantization, Converter={StaticResource MiLMMTQuantizationToStringConverter}, Mode=TwoWay}"
                                                     SelectedIndex="{Binding ViewModel.MiLMMTQuantizationIndex, Mode=TwoWay}"
                                                     SelectionChanged="MiLMMTModelOption_SelectionChanged"/>

@@ -10,7 +10,7 @@ namespace IronworksTranslator.Utils
         private const string AppFolderName = "IronworksTranslator";
         // Increment this before shipping any persisted change that an older
         // application may not deserialize. Never reuse an existing schema file.
-        internal const int SettingsSchemaVersion = 5;
+        internal const int SettingsSchemaVersion = 6;
 
         public static string RoamingAppDataDirectory { get; } = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -58,11 +58,11 @@ namespace IronworksTranslator.Utils
 
         public static string MiLMMTModelDirectory { get; } = Path.Combine(
             ModelDirectory,
-            "ironworks-translator-1b-v0.2");
+            "ironworks-translator-1b-v0.3");
 
         public static string MiLMMTModelPath { get; } = Path.Combine(
             MiLMMTModelDirectory,
-            "ironworks-translator-1b-v0.2.Q8_0.gguf");
+            "ironworks-translator-1b-v0.3.Q8_0.gguf");
 
         public static string GetMiLMMTModelDirectory(MiLMMTModelSize modelSize)
         {
@@ -74,9 +74,9 @@ namespace IronworksTranslator.Utils
                     MiLMMTModelSize.MiLMMT_4B => "milmmt-46-4b-v1.0",
                     MiLMMTModelSize.MiLMMT_12B => "milmmt-46-12b-v1.0",
                     MiLMMTModelSize.MiLMMT_1B_Compact => "milmmt-46-1b-v0.1",
-                    MiLMMTModelSize.Ironworks_1B => "ironworks-translator-1b-v0.2",
-                    MiLMMTModelSize.Ironworks_4B => "ironworks-translator-4b-v0.2",
-                    _ => "ironworks-translator-1b-v0.2",
+                    MiLMMTModelSize.Ironworks_1B => "ironworks-translator-1b-v0.3",
+                    MiLMMTModelSize.Ironworks_4B => "ironworks-translator-4b-v0.3",
+                    _ => "ironworks-translator-1b-v0.3",
                 });
         }
 

@@ -827,7 +827,7 @@ namespace IronworksTranslator.Views.Pages
                 ViewModel.MiLMMTModelSize = profile.Size;
                 ViewModel.MiLMMTModelSizeIndex = MiLMMTModelProfiles.GetSelectableModelSizeIndex(profile.Size);
                 ViewModel.MiLMMTQuantization = profile.Quantization;
-                ViewModel.MiLMMTQuantizationIndex = (int)profile.Quantization;
+                ViewModel.MiLMMTQuantizationIndex = MiLMMTModelProfiles.GetSelectableQuantizationIndex(profile.Quantization);
                 if (rememberIfAvailable)
                 {
                     _lastAvailableMiLMMTModelSize = profile.Size;

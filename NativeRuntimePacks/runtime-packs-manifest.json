@@ -21,35 +21,35 @@
       "backend": "cuda",
       "relativeDirectory": "runtimes/win-x64/native/milmmt-cuda",
       "llamaLibrary": "llama.dll",
-      "nativeManifestSha256": "3d6bdafe3e9acec17667e2cf8bb148bb4e677d9bba6675279db53c4481430082",
+      "nativeManifestSha256": "f91c3f5bd37543190952da75ab1cce072f2ab9f306b6040af56c015c7d5eb967",
       "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "runtimePrerequisite": "NVIDIA display driver (nvcuda.dll) and Microsoft Visual C++ v14 x64 Redistributable",
       "nativeLibraries": [
         {
           "name": "llama.dll",
-          "bytes": 2064896,
-          "sha256": "39807fddc54cbf0a7f23ad7ff56ce9acf251ffdc7b733284f03c791314b9bff1"
+          "bytes": 2053632,
+          "sha256": "a55fe8c84bbf0eda1cde1d45c8643d5d1e1f818f3a67ed082ed5dc8357145bc8"
         },
         {
           "name": "ggml.dll",
           "bytes": 67584,
-          "sha256": "187449b704100c008877d841128ebc30dc2e97bb4f01c37455b45db9c3786bf9"
+          "sha256": "085218013dd92d53bab5a5beeeda27ecad8fbe0ef52364089aa6740929c05d18"
         },
         {
           "name": "ggml-base.dll",
-          "bytes": 617984,
-          "sha256": "6cf5fffec88c999e77fde24e90b0f31c2bae44c669ba8e05588e3dfec5209c1f"
+          "bytes": 617472,
+          "sha256": "097a385292e9c6fb158469e0b74bdbcd2e5caf8a6d2e88a2a736f76265035d84"
         },
         {
           "name": "ggml-cpu.dll",
-          "bytes": 881664,
-          "sha256": "62e0f5c547fe458e4d6f7b3ad25d17bbad13c3213b0994c757bf212a1aea95e2"
+          "bytes": 880640,
+          "sha256": "e1301402e39a935a9d9c8d421719536b1bd58dbc10eb57f7f79cc9f7fcf61180"
         },
         {
           "name": "ggml-cuda.dll",
-          "bytes": 25134080,
-          "sha256": "7f5e3889be098ae1ef3c48efcf3ef1d5c81fc73dc8232aefdd0a6714939897ad"
+          "bytes": 31887360,
+          "sha256": "93ed59e41b59f182bdc7b1f90c76ec8529e72f32390b35835787c2e0158343b7"
         }
       ],
       "cuda": {
@@ -71,40 +71,40 @@
       "backend": "vulkan",
       "relativeDirectory": "runtimes/win-x64/native/milmmt-vulkan",
       "llamaLibrary": "llama.dll",
-      "nativeManifestSha256": "66b868a2bb11c3be29ffd1543941eac5b33551ae774e8b50da00534e5f605651",
+      "nativeManifestSha256": "554eb5554e68bec2f1cc5c4338b5c38722be71cff1d3bf19247d3271a557ab50",
       "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "runtimePrerequisite": "Vulkan 1.2+ driver/loader and Microsoft Visual C++ v14 x64 Redistributable",
       "nativeLibraries": [
         {
           "name": "llama.dll",
-          "bytes": 2052608,
-          "sha256": "ae73bbfcb9b0fb15a3f3ddf632887ee7bcf2eafb26a5c9e876364d86148d4dde"
+          "bytes": 2053120,
+          "sha256": "1fd3e4875ce61486c5701f1be0c5c4bc319f609ad545e77822e5ce204a09f2c5"
         },
         {
           "name": "ggml.dll",
           "bytes": 67584,
-          "sha256": "ee10adf4683ffd7505f2e72b8ce30215d03eb49e8c25aecc234c21154999250b"
+          "sha256": "f6aa9d144f579d19f697a1beb5cda86bd65530862f25d1bf3f2385ce3255fff3"
         },
         {
           "name": "ggml-base.dll",
-          "bytes": 616960,
-          "sha256": "7ba21b7c2078e535825d5f448608868a0915583300a341c9feacfb4e2a509542"
+          "bytes": 617472,
+          "sha256": "889541d7338d7b9d41ada117ad52ac3280df05f3e8cc1701cd4029fceec3bffe"
         },
         {
           "name": "ggml-cpu.dll",
           "bytes": 880640,
-          "sha256": "d2f2cb13cfecee7dd5bf6324e00f0e1bdb6f16f844e60f7c59a8c7c0336e2245"
+          "sha256": "d5b477341807de3612b12ed6b1954996497350b69ae3a1223ad4d8c4c6608a54"
         },
         {
           "name": "ggml-vulkan.dll",
-          "bytes": 15007744,
-          "sha256": "facd2c783008713cd589a73712b205d0d629586bf91d78c94f5f72edc66b4243"
+          "bytes": 19658752,
+          "sha256": "c8ea74d7a434b2259728623265a25976f252dd1428409bb957861f0166d2e196"
         }
       ],
       "vulkan": {
         "shaderProfile": "shader-profile.json",
-        "shaderProfileSha256": "ee7c9d8e059c9a0c89cb931a737f319f8f3e5a0a02629daed0b3541b0b9756fc",
+        "shaderProfileSha256": "c3cf8d010f7c5ab7c02f118d61f8d84c193ed50d7d5b1c826c26a7ad34ec6363",
         "loaderIsBundled": false
       }
     }

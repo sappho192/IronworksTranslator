@@ -9,5 +9,8 @@ namespace IronworksTranslator.Models.Enums
 
         [Description("Q8_0")]
         Q8_0,
+
+        [Description("Q5_K_M")]
+        Q5_K_M,
     }
 }

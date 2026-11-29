@@ -27,8 +27,8 @@ namespace IronworksTranslator.Models.Translator
             MiLMMTModelSize.MiLMMT_4B => "MiLMMT 4B",
             MiLMMTModelSize.MiLMMT_12B => "MiLMMT 12B",
             MiLMMTModelSize.MiLMMT_1B_Compact => "MiLMMT 1B Compact (Debug)",
-            MiLMMTModelSize.Ironworks_1B => "Ironworks Translator 1B v0.2",
-            MiLMMTModelSize.Ironworks_4B => "Ironworks Translator 4B v0.2",
+            MiLMMTModelSize.Ironworks_1B => "Ironworks Translator 1B v0.3",
+            MiLMMTModelSize.Ironworks_4B => "Ironworks Translator 4B v0.3",
             _ => Size.ToString(),
         };
         public string DirectoryPath => DirectoryNameOverride != null
@@ -71,15 +71,78 @@ namespace IronworksTranslator.Models.Translator
             new(
                 MiLMMTModelSize.Ironworks_1B,
                 MiLMMTQuantization.Q8_0,
+                "sappho192/ironworks-translator-1b-v0.3",
+                "ironworks-translator-1b-v0.3.Q8_0.gguf",
+                1069305120,
+                "61dc6b62abde0004c3fa44027506612ff9d36134e3f867a0068d476e80479a37",
+                1.5,
+                AllLanguages,
+                "settings.translator.engine.milmmt.note.1b.ffxiv.q8",
+                "Ironworks Translator 1B v0.3 Q8_0",
+                "ironworks-translator-1b-v0.3",
+                SupportsGlossaryPrompt: true,
+                SupportsStylePrompt: true),
+            new(
+                MiLMMTModelSize.Ironworks_1B,
+                MiLMMTQuantization.Q5_K_M,
+                "sappho192/ironworks-translator-1b-v0.3",
+                "ironworks-translator-1b-v0.3.Q5_K_M.gguf",
+                851344672,
+                "841efaf257644adead942c949dfd5ade6666e87d0a6879f7e07354e06c31a02a",
+                1.3,
+                AllLanguages,
+                "settings.translator.engine.milmmt.note.1b.ffxiv.q5",
+                "Ironworks Translator 1B v0.3 Q5_K_M",
+                "ironworks-translator-1b-v0.3",
+                SupportsGlossaryPrompt: true,
+                SupportsStylePrompt: true),
+            new(
+                MiLMMTModelSize.Ironworks_4B,
+                MiLMMTQuantization.Q5_K_M,
+                "sappho192/ironworks-translator-4b-v0.3",
+                "ironworks-translator-4b-v0.3.Q5_K_M.gguf",
+                2829697152,
+                "1aa3fe5407d3da23ff86a5b3ba68ef5e0b60483b162f79b15d9d6e6ae43276ce",
+                3.6,
+                AllLanguages,
+                "settings.translator.engine.milmmt.note.4b.ffxiv.q5",
+                "Ironworks Translator 4B v0.3 Q5_K_M",
+                "ironworks-translator-4b-v0.3",
+                SupportsGlossaryPrompt: true,
+                SupportsStylePrompt: true),
+            new(
+                MiLMMTModelSize.Ironworks_4B,
+                MiLMMTQuantization.Q8_0,
+                "sappho192/ironworks-translator-4b-v0.3",
+                "ironworks-translator-4b-v0.3.Q8_0.gguf",
+                4130400864,
+                "4a9d37b6d9a088add03dbfc567acea01f9968cc272620f919cb04ef795f8510d",
+                5.0,
+                AllLanguages,
+                "settings.translator.engine.milmmt.note.4b.ffxiv.q8",
+                "Ironworks Translator 4B v0.3 Q8_0",
+                "ironworks-translator-4b-v0.3",
+                SupportsGlossaryPrompt: true,
+                SupportsStylePrompt: true),
+        ];
+
+        // Ordered newest-first so temporary fallback prefers the most recent installed model
+        // within a matching size family (Ironworks v0.2 -> Ironworks v0.1 -> MiLMMT v1.0 -> MiLMMT v0.1).
+        private static readonly MiLMMTModelProfile[] RetiredProfiles =
+        [
+            new(
+                MiLMMTModelSize.Ironworks_1B,
+                MiLMMTQuantization.Q8_0,
                 "sappho192/ironworks-translator-1b-v0.2",
                 "ironworks-translator-1b-v0.2.Q8_0.gguf",
                 1069305088,
                 "981e606ddfd368ec81bd6a74717587e69feb577be70f45298d43f703555b6a91",
                 1.5,
                 AllLanguages,
-                "settings.translator.engine.milmmt.note.1b.ffxiv.q8",
+                "settings.translator.engine.milmmt.note.retired.1b.ffxiv.v0_2",
                 "Ironworks Translator 1B v0.2 Q8_0",
                 "ironworks-translator-1b-v0.2",
+                AllowTemporaryFallback: true,
                 SupportsGlossaryPrompt: true,
                 SupportsStylePrompt: true),
             new(
@@ -91,9 +154,10 @@ namespace IronworksTranslator.Models.Translator
                 "4c2fd57f958feb39c3576dc109f3860925c1abf2aed5b7bb203ded25779722ae",
                 1.2,
                 AllLanguages,
-                "settings.translator.engine.milmmt.note.1b.ffxiv.q4",
+                "settings.translator.engine.milmmt.note.retired.1b.ffxiv.v0_2",
                 "Ironworks Translator 1B v0.2 Q4_K_M",
                 "ironworks-translator-1b-v0.2",
+                AllowTemporaryFallback: true,
                 SupportsGlossaryPrompt: true,
                 SupportsStylePrompt: true),
             new(
@@ -105,9 +169,10 @@ namespace IronworksTranslator.Models.Translator
                 "9560b867600d9bec155cbb5cccfd694a1ff35a784c2c1fd954637a5ea56a236e",
                 3.2,
                 AllLanguages,
-                "settings.translator.engine.milmmt.note.4b.ffxiv.q4",
+                "settings.translator.engine.milmmt.note.retired.4b.ffxiv.v0_2",
                 "Ironworks Translator 4B v0.2 Q4_K_M",
                 "ironworks-translator-4b-v0.2",
+                AllowTemporaryFallback: true,
                 SupportsGlossaryPrompt: true,
                 SupportsStylePrompt: true),
             new(
@@ -119,17 +184,12 @@ namespace IronworksTranslator.Models.Translator
                 "12b4090ebaa11caa3024ab0759188da6b037741d28ef9661a578d3a1f9d5ce76",
                 5.0,
                 AllLanguages,
-                "settings.translator.engine.milmmt.note.4b.ffxiv.q8",
+                "settings.translator.engine.milmmt.note.retired.4b.ffxiv.v0_2",
                 "Ironworks Translator 4B v0.2 Q8_0",
                 "ironworks-translator-4b-v0.2",
+                AllowTemporaryFallback: true,
                 SupportsGlossaryPrompt: true,
                 SupportsStylePrompt: true),
-        ];
-
-        // Ordered newest-first so temporary fallback prefers the most recent installed model
-        // within a matching size family (Ironworks v0.1 -> MiLMMT v1.0 -> MiLMMT v0.1).
-        private static readonly MiLMMTModelProfile[] RetiredProfiles =
-        [
             new(
                 MiLMMTModelSize.Ironworks_1B,
                 MiLMMTQuantization.Q8_0,
@@ -339,11 +399,30 @@ namespace IronworksTranslator.Models.Translator
             MiLMMTModelSize.Ironworks_4B,
         ];
 
+        public static IReadOnlyList<MiLMMTQuantization> SelectableQuantizations { get; } =
+        [
+            MiLMMTQuantization.Q5_K_M,
+            MiLMMTQuantization.Q8_0,
+        ];
+
         public static int GetSelectableModelSizeIndex(MiLMMTModelSize size)
         {
             for (var i = 0; i < SelectableModelSizes.Count; i++)
             {
                 if (SelectableModelSizes[i] == size)
+                {
+                    return i;
+                }
+            }
+
+            return 0;
+        }
+
+        public static int GetSelectableQuantizationIndex(MiLMMTQuantization quantization)
+        {
+            for (var i = 0; i < SelectableQuantizations.Count; i++)
+            {
+                if (SelectableQuantizations[i] == quantization)
                 {
                     return i;
                 }

@@ -136,7 +136,11 @@ namespace IronworksTranslator.ViewModels.Pages
         [NotifyPropertyChangedFor(nameof(SelectedMiLMMTDownloadButtonVisibility))]
         private MiLMMTQuantization _miLMMTQuantization = IronworksSettings.Instance.TranslatorSettings.MiLMMTQuantization;
         [ObservableProperty]
-        private int _miLMMTQuantizationIndex = (int)IronworksSettings.Instance.TranslatorSettings.MiLMMTQuantization;
+        private int _miLMMTQuantizationIndex = MiLMMTModelProfiles.GetSelectableQuantizationIndex(
+            IronworksSettings.Instance.TranslatorSettings.MiLMMTQuantization);
+        public IReadOnlyList<string> MiLMMTQuantizationOptions => MiLMMTModelProfiles.SelectableQuantizations
+            .Select(quantization => IronworksTranslator.Helpers.Extensions.EnumExtension.GetDescription(quantization))
+            .ToArray();
         partial void OnMiLMMTQuantizationChanged(MiLMMTQuantization value)
         {
             EnsureSupportedMiLMMTProfile();
@@ -214,7 +218,7 @@ namespace IronworksTranslator.ViewModels.Pages
             if (MiLMMTQuantization != fallbackQuantization)
             {
                 MiLMMTQuantization = fallbackQuantization;
-                MiLMMTQuantizationIndex = (int)fallbackQuantization;
+                MiLMMTQuantizationIndex = MiLMMTModelProfiles.GetSelectableQuantizationIndex(fallbackQuantization);
             }
         }
 
@@ -256,7 +260,7 @@ namespace IronworksTranslator.ViewModels.Pages
                 MiLMMTModelSize = profile.Size;
                 MiLMMTModelSizeIndex = MiLMMTModelProfiles.GetSelectableModelSizeIndex(profile.Size);
                 MiLMMTQuantization = profile.Quantization;
-                MiLMMTQuantizationIndex = (int)profile.Quantization;
+                MiLMMTQuantizationIndex = MiLMMTModelProfiles.GetSelectableQuantizationIndex(profile.Quantization);
             }
 
             TranslatorEngine = engine;
