@@ -109,6 +109,23 @@ namespace IronworksTranslator.Services.FFXIV
             }
 
             var payloadType = input[startIndex + 1];
+
+            // FFXIV SeString payloads encode single-byte payload lengths as (dataLength + 1)
+            // in the byte immediately following payloadType, followed by dataLength bytes and 0x03.
+            // Decoding the packed length first prevents printable payload types or 0x02/0x03
+            // length/argument bytes from terminating or aborting payload consumption early.
+            var lengthByte = input[startIndex + 2];
+            if (lengthByte >= 1 && lengthByte <= MaxPayloadSpanLength)
+            {
+                var expectedEndIndex = startIndex + 2 + lengthByte;
+                if (expectedEndIndex < input.Length && input[expectedEndIndex] == PayloadEnd)
+                {
+                    nextIndex = expectedEndIndex + 1;
+                    replacement = GetPayloadReplacement(payloadType);
+                    return true;
+                }
+            }
+
             var searchLimit = Math.Min(input.Length - 1, startIndex + MaxPayloadSpanLength);
             for (var j = startIndex + 2; j <= searchLimit; j++)
             {
@@ -121,17 +138,22 @@ namespace IronworksTranslator.Services.FFXIV
                 if (input[j] == PayloadEnd)
                 {
                     nextIndex = j + 1;
-                    replacement = payloadType switch
-                    {
-                        PayloadHyphen => '-',
-                        PayloadNewLine or PayloadNonBreakingSpace => ' ',
-                        _ => '\0',
-                    };
+                    replacement = GetPayloadReplacement(payloadType);
                     return true;
                 }
             }
 
             return false;
+        }
+
+        private static char GetPayloadReplacement(char payloadType)
+        {
+            return payloadType switch
+            {
+                PayloadHyphen => '-',
+                PayloadNewLine or PayloadNonBreakingSpace => ' ',
+                _ => '\0',
+            };
         }
 
         private static void AppendCollapsedSpace(StringBuilder sb, ref bool previousWasSpace)

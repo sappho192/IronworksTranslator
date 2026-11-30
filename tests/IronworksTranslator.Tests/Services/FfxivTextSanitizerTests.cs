@@ -55,4 +55,16 @@ public class FfxivTextSanitizerTests
 
         Assert.Equal(once, twice);
     }
+
+    [Fact]
+    public void SanitizeDialogueText_StripsPrintablePayloadTypesWithControlLengthOrArgumentBytes()
+    {
+        // Printable payload types: 0x48 ('H' Foreground), 0x49 ('I' Glow), 0x22 ('"' EdgeColor)
+        // with packed length 0x02 or argument byte 0x03.
+        var raw = "\u0002\u0048\u0002\u0001\u0003Hello \u0002\u0049\u0003\u0003\u0001\u0003world\u0002\u0022\u0002\u0001\u0003!";
+
+        var cleaned = FfxivTextSanitizer.SanitizeDialogueText(raw);
+
+        Assert.Equal("Hello world!", cleaned);
+    }
 }

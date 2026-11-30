@@ -30,11 +30,15 @@ namespace IronworksTranslator.Services.FFXIV
         private static readonly Uri HermesV2LatestUri = new("https://hermes.sapphosound.com/v2/latest.json");
 
         // For chatlog you must locally store previous array offsets and indexes in order to pull the correct log from the last time you read it.
-        private static int _previousArrayIndex = 0;
-        private static int _previousOffset = 0;
+        private int _previousArrayIndex = 0;
+        private int _previousOffset = 0;
 
+        private readonly object _lifecycleLock = new();
         private readonly object _timerLock = new();
         private readonly TalkObservationTracker _talkObservationTracker = new();
+        private int _chatTickRunning;
+        private int _dialogueTickRunning;
+        private int _disposed;
         private bool _hostStarted;
         private bool _chatLogUnavailableLogged;
         private bool _talkUnavailableLogged;
@@ -43,52 +47,119 @@ namespace IronworksTranslator.Services.FFXIV
         public ChatLookupService()
         {
             AttachGame();
-            App.GetService<DashboardViewModel>().IsTranslatorActive = Attached;
-            App.GetService<DashboardViewModel>().InitTranslatorToggle();
+            NotifyDashboardAttachedState(Attached);
         }
 
         public void Initialize()
         {
-            Destruct();
-            AttachGame();
-            if (Attached)
+            lock (_lifecycleLock)
             {
-                StartAsync(CancellationToken.None);
-            }
-            else
-            {
-                App.GetService<DashboardViewModel>().IsTranslatorActive = Attached;
-                App.GetService<DashboardViewModel>().InitTranslatorToggle();
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    return;
+                }
+
+                DestructLocked();
+                AttachGameLocked();
+                if (Attached)
+                {
+                    StartAsync(CancellationToken.None);
+                }
+                else
+                {
+                    NotifyDashboardAttachedState(false);
+                }
             }
         }
 
         public void Destruct()
         {
-            _talkObservationTracker.Reset();
-            if (Attached)
+            lock (_lifecycleLock)
             {
-                StopAsync(CancellationToken.None);
-                DetachMemoryHandlerEvents();
-                var handler = CurrentMemoryHandler;
-                if (GameProcessID <= 0 || !SharlayanMemoryManager.Instance.RemoveHandler(GameProcessID))
-                {
-                    handler?.Dispose();
-                }
-
-                CurrentMemoryHandler = null;
-                GameProcessID = 0;
-                Attached = false;
-                App.GetService<DashboardViewModel>().IsTranslatorActive = Attached;
-                App.GetService<DashboardViewModel>().InitTranslatorToggle();
+                DestructLocked();
             }
+        }
+
+        private void DestructLocked()
+        {
+            _talkObservationTracker.Reset();
+            if (!Attached)
+            {
+                return;
+            }
+
+            StopAsync(CancellationToken.None);
+            WaitForActivePollingTicksToDrain();
+
+            DetachMemoryHandlerEvents();
+            var handler = CurrentMemoryHandler;
+            if (GameProcessID <= 0 || !SharlayanMemoryManager.Instance.RemoveHandler(GameProcessID))
+            {
+                handler?.Dispose();
+            }
+
+            CurrentMemoryHandler = null;
+            GameProcessID = 0;
+            Attached = false;
+            NotifyDashboardAttachedState(false);
         }
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
             GC.SuppressFinalize(this);
-            DetachMemoryHandlerEvents();
-            chatTimer?.Dispose();
-            dialogueTimer?.Dispose();
+            lock (_lifecycleLock)
+            {
+                DestructLocked();
+                lock (_timerLock)
+                {
+                    chatTimer?.Dispose();
+                    chatTimer = null;
+                    dialogueTimer?.Dispose();
+                    dialogueTimer = null;
+                }
+            }
+        }
+
+        private void WaitForActivePollingTicksToDrain()
+        {
+            SpinWait.SpinUntil(
+                () => Volatile.Read(ref _chatTickRunning) == 0 && Volatile.Read(ref _dialogueTickRunning) == 0,
+                TimeSpan.FromSeconds(2));
+        }
+
+        private static void NotifyDashboardAttachedState(bool attached)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
+            void Apply()
+            {
+                var dashboard = App.GetService<DashboardViewModel>();
+                if (dashboard == null)
+                {
+                    return;
+                }
+
+                dashboard.IsTranslatorActive = attached;
+                dashboard.InitTranslatorToggle();
+            }
+
+            if (dispatcher.CheckAccess())
+            {
+                Apply();
+            }
+            else
+            {
+                dispatcher.BeginInvoke((Action)Apply);
+            }
         }
 
         public Task StartAsync(CancellationToken stoppingToken)
@@ -109,6 +180,12 @@ namespace IronworksTranslator.Services.FFXIV
 #pragma warning disable CS8602
         private void UpdateChat(object? state)
         {
+            if (Volatile.Read(ref _disposed) != 0 || Interlocked.CompareExchange(ref _chatTickRunning, 1, 0) != 0)
+            {
+                return;
+            }
+
+            var processLost = false;
             try
             {
                 var handler = CurrentMemoryHandler;
@@ -132,28 +209,49 @@ namespace IronworksTranslator.Services.FFXIV
                         }
 
                         ChatCode code = (ChatCode)intCode;
-                        //ProcessChatMsg(readResult.ChatLogItems[i]);
                         if ((int)code < 0x9F || code == ChatCode.BossQuotes) // Skips battle log except bossquotes
                         {
-                            Log.Information($"Adding {item.Message}");
+                            Log.Debug(
+                                "Enqueuing chat item. Code: {Code}, Length: {Length}",
+                                item.Code,
+                                item.Message?.Length ?? 0);
                             // TryAdd with timeout to prevent blocking if queue is full
                             if (!ChatQueue.q.TryAdd(item, 100))
                             {
-                                Log.Warning("Chat queue is full, dropping message: {Message}", item.Message);
+                                Log.Warning("Chat queue is full, dropping message. Code: {Code}", item.Code);
                             }
-                            Log.Information("Enqueue ended");
                         }
                     }
                 }
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                Log.Information("Process lost while polling chat log.");
+                processLost = true;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Error in UpdateChat timer callback");
             }
+            finally
+            {
+                Interlocked.Exchange(ref _chatTickRunning, 0);
+            }
+
+            if (processLost)
+            {
+                _ = Task.Run(Destruct);
+            }
         }
 
         private void UpdateDialogue(object? state)
         {
+            if (Volatile.Read(ref _disposed) != 0 || Interlocked.CompareExchange(ref _dialogueTickRunning, 1, 0) != 0)
+            {
+                return;
+            }
+
+            var processLost = false;
             try
             {
                 var handler = CurrentMemoryHandler;
@@ -170,11 +268,20 @@ namespace IronworksTranslator.Services.FFXIV
             catch (System.ComponentModel.Win32Exception)
             {
                 Log.Information("Process lost");
-                Destruct();
+                processLost = true;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Error in UpdateDialogue timer callback");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _dialogueTickRunning, 0);
+            }
+
+            if (processLost)
+            {
+                _ = Task.Run(Destruct);
             }
         }
 
@@ -263,21 +370,38 @@ namespace IronworksTranslator.Services.FFXIV
         [TraceMethod]
         public void AttachGame()
         {
-            string processName = "ffxiv_dx11";
-
-            // ko client filtering
-            var processes = Process.GetProcessesByName(processName).Where(x => { try { return System.IO.File.Exists(x.MainModule.FileName.Replace("game\\ffxiv_dx11.exe", "boot\\ffxivboot.exe")); } catch { return false; } }).ToArray();
-
-            if (processes.Length > 0)
+            lock (_lifecycleLock)
             {
+                AttachGameLocked();
+            }
+        }
 
+        private void AttachGameLocked()
+        {
+            string processName = "ffxiv_dx11";
+            var allProcesses = Process.GetProcessesByName(processName);
+            Process? selectedProcess = null;
+
+            foreach (var candidate in allProcesses)
+            {
+                if (selectedProcess == null && IsGlobalFfxivProcess(candidate))
+                {
+                    selectedProcess = candidate;
+                }
+                else
+                {
+                    candidate.Dispose();
+                }
+            }
+
+            if (selectedProcess != null)
+            {
                 GameLanguage gameLanguage = GameLanguage.English;
-                Process process = processes[0];
                 ProcessModel processModel = new()
                 {
-                    Process = process
+                    Process = selectedProcess
                 };
-                GameProcessID = process.Id;
+                GameProcessID = selectedProcess.Id;
 
                 var configuration = new SharlayanConfiguration
                 {
@@ -307,10 +431,46 @@ namespace IronworksTranslator.Services.FFXIV
             }
             else
             {
-                Log.Error("Couln't find FFXIV process.");
+                Log.Error("Couldn't find FFXIV process.");
                 Attached = false;
                 MessageBox.Show(Localizer.GetString("dashboard.game.not_found"));
             }
+        }
+
+        private static bool IsGlobalFfxivProcess(Process process)
+        {
+            try
+            {
+                var executablePath = process.MainModule?.FileName;
+                return IsGlobalFfxivExecutablePath(executablePath, System.IO.File.Exists);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal static bool IsGlobalFfxivExecutablePath(string? executablePath, Func<string, bool> fileExists)
+        {
+            if (string.IsNullOrWhiteSpace(executablePath))
+            {
+                return false;
+            }
+
+            var gameDir = System.IO.Path.GetDirectoryName(executablePath);
+            if (string.IsNullOrWhiteSpace(gameDir))
+            {
+                return false;
+            }
+
+            var rootDir = System.IO.Directory.GetParent(gameDir)?.FullName;
+            if (string.IsNullOrWhiteSpace(rootDir))
+            {
+                return false;
+            }
+
+            var bootExePath = System.IO.Path.Combine(rootDir, "boot", "ffxivboot.exe");
+            return fileExists(bootExePath);
         }
 
         public Task StopAsync(CancellationToken cancellationToken)

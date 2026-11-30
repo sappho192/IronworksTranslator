@@ -10,10 +10,18 @@ namespace IronworksTranslator.Services.FFXIV
 {
     public sealed class MinimizationLookupService : IHostedService, IDisposable
     {
+        private readonly ChatLookupService _chatLookupService;
         private readonly Dictionary<Window, AutomaticWindowState> _windowStates = new();
         private DispatcherTimer? _timer;
         private IntPtr _gameWindow;
         private int _gameProcessId;
+        private int _missingWindowRetryTicks;
+        private GameWindowFollowAction _lastAppliedAction = GameWindowFollowAction.Keep;
+
+        public MinimizationLookupService(ChatLookupService chatLookupService)
+        {
+            _chatLookupService = chatLookupService;
+        }
 
         public Task StartAsync(CancellationToken cancellationToken)
         {
@@ -32,59 +40,95 @@ namespace IronworksTranslator.Services.FFXIV
 
         private void OnTick(object? sender, EventArgs e)
         {
-            var settings = IronworksSettings.Instance?.UiSettings;
-            var lookup = App.GetServices<IHostedService>().OfType<ChatLookupService>().Single();
-            var gameProcessId = lookup.Attached ? lookup.GameProcessID : 0;
-            if (_gameProcessId != gameProcessId ||
-                NativeWindowMethods.GetProcessId(_gameWindow) != gameProcessId)
+            try
             {
-                _gameProcessId = gameProcessId;
-                _gameWindow = NativeWindowMethods.FindProcessWindow(gameProcessId);
-            }
-            if (_gameWindow == IntPtr.Zero && gameProcessId > 0)
-            {
-                _gameWindow = NativeWindowMethods.FindProcessWindow(gameProcessId);
-            }
-
-            var action = GameWindowFollowPolicy.Decide(
-                settings?.FollowGameWindow == true,
-                _gameWindow != IntPtr.Zero,
-                NativeWindowMethods.IsIconic(_gameWindow),
-                NativeWindowMethods.GetProcessId(NativeWindowMethods.GetForegroundWindow()),
-                gameProcessId,
-                Environment.ProcessId);
-            if (action == GameWindowFollowAction.Keep) return;
-
-            // Polling must not construct or show disabled overlays.
-            foreach (var window in Application.Current.Windows.Cast<Window>()
-                .Where(window => window is MainWindow or ChatWindow or DialogueWindow).ToArray())
-            {
-                if (window is ChatWindow or DialogueWindow)
+                var settings = IronworksSettings.Instance?.UiSettings;
+                var gameProcessId = _chatLookupService.Attached ? _chatLookupService.GameProcessID : 0;
+                if (_gameProcessId != gameProcessId)
                 {
-                    TranslationWindowVisibility.SetSuppressed(window,
+                    _gameProcessId = gameProcessId;
+                    _missingWindowRetryTicks = 0;
+                    _gameWindow = gameProcessId > 0
+                        ? NativeWindowMethods.FindProcessWindow(gameProcessId)
+                        : IntPtr.Zero;
+                }
+                else if (gameProcessId > 0 && NativeWindowMethods.GetProcessId(_gameWindow) != gameProcessId)
+                {
+                    // Throttle EnumWindows retries while the game window handle is not yet available.
+                    if (_gameWindow != IntPtr.Zero || _missingWindowRetryTicks++ % 4 == 0)
+                    {
+                        _gameWindow = NativeWindowMethods.FindProcessWindow(gameProcessId);
+                    }
+                }
+                else if (gameProcessId == 0)
+                {
+                    _gameWindow = IntPtr.Zero;
+                }
+
+                var action = GameWindowFollowPolicy.Decide(
+                    settings?.FollowGameWindow == true,
+                    _gameWindow != IntPtr.Zero,
+                    NativeWindowMethods.IsIconic(_gameWindow),
+                    NativeWindowMethods.GetProcessId(NativeWindowMethods.GetForegroundWindow()),
+                    gameProcessId,
+                    Environment.ProcessId);
+                if (action == GameWindowFollowAction.Keep)
+                {
+                    return;
+                }
+
+                if (action == GameWindowFollowAction.Restore && _lastAppliedAction == GameWindowFollowAction.Restore)
+                {
+                    return;
+                }
+
+                _lastAppliedAction = action;
+
+                var app = Application.Current;
+                if (app == null)
+                {
+                    return;
+                }
+
+                // Polling must not construct or show disabled overlays.
+                foreach (Window window in app.Windows)
+                {
+                    if (window is not (MainWindow or ChatWindow or DialogueWindow))
+                    {
+                        continue;
+                    }
+
+                    if (window is ChatWindow or DialogueWindow)
+                    {
+                        TranslationWindowVisibility.SetSuppressed(window,
+                            action == GameWindowFollowAction.Minimize);
+                        continue;
+                    }
+                    if (!_windowStates.TryGetValue(window, out var state))
+                    {
+                        state = new AutomaticWindowState();
+                        _windowStates.Add(window, state);
+                        window.Closed += (_, _) => _windowStates.Remove(window);
+                    }
+
+                    var nextState = state.Update(window.IsVisible, window.WindowState,
                         action == GameWindowFollowAction.Minimize);
-                    continue;
-                }
-                if (!_windowStates.TryGetValue(window, out var state))
-                {
-                    state = new AutomaticWindowState();
-                    _windowStates.Add(window, state);
-                    window.Closed += (_, _) => _windowStates.Remove(window);
-                }
-
-                var nextState = state.Update(window.IsVisible, window.WindowState,
-                    action == GameWindowFollowAction.Minimize);
-                if (nextState.HasValue)
-                {
-                    try
+                    if (nextState.HasValue)
                     {
-                        NativeWindowMethods.SetWindowStateWithoutActivation(window, nextState.Value);
-                    }
-                    catch (Win32Exception ex)
-                    {
-                        Log.Warning(ex, "Failed to update automatic window state.");
+                        try
+                        {
+                            NativeWindowMethods.SetWindowStateWithoutActivation(window, nextState.Value);
+                        }
+                        catch (Win32Exception ex)
+                        {
+                            Log.Warning(ex, "Failed to update automatic window state.");
+                        }
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Error in MinimizationLookupService timer tick.");
             }
         }
 
