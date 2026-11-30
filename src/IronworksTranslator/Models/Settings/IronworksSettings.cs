@@ -12,7 +12,47 @@ namespace IronworksTranslator.Models.Settings
 {
     public class IronworksSettings
     {
+        private static readonly object SettingsFileLock = new();
+        private static int _autoSaveSuppressionDepth;
+
+        private static readonly IDeserializer SettingsDeserializer = new DeserializerBuilder()
+            .WithNamingConvention(UnderscoredNamingConvention.Instance)
+            .IgnoreUnmatchedProperties()
+            .Build();
+
+        private static readonly ISerializer SettingsSerializer = new SerializerBuilder()
+            .WithNamingConvention(UnderscoredNamingConvention.Instance)
+            .WithTypeInspector(inspector => new SettingsTypeInspector(inspector))
+            .Build();
+
+        private static readonly ISerializer LegacyV1SettingsSerializer = new SerializerBuilder()
+            .WithNamingConvention(UnderscoredNamingConvention.Instance)
+            .WithTypeConverter(new LegacyV1SettingsYamlTypeConverter())
+            .WithTypeInspector(inspector => new SettingsTypeInspector(inspector))
+            .Build();
+
         public static IronworksSettings? Instance { get; set; }
+
+        internal static bool IsAutoSaveSuppressed => Volatile.Read(ref _autoSaveSuppressionDepth) > 0;
+
+        internal static IDisposable SuppressAutoSave()
+        {
+            Interlocked.Increment(ref _autoSaveSuppressionDepth);
+            return new AutoSaveSuppressionScope();
+        }
+
+        private sealed class AutoSaveSuppressionScope : IDisposable
+        {
+            private int _disposed;
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                {
+                    Interlocked.Decrement(ref _autoSaveSuppressionDepth);
+                }
+            }
+        }
 
         public UISettings? UiSettings { get; set; }
         public ChatUISettings? ChatUiSettings { get; set; }
@@ -82,48 +122,44 @@ namespace IronworksTranslator.Models.Settings
 
         public static void UpdateSettingsFile(IronworksSettings settings)
         {
-            WriteSettingsFile(
-                AppPaths.SettingsFilePath,
-                SerializeSettings(settings));
+            lock (SettingsFileLock)
+            {
+                WriteSettingsFile(
+                    AppPaths.SettingsFilePath,
+                    SerializeSettings(settings));
+            }
         }
 
         internal static void RepairLegacyV1SettingsSnapshotForBeta2(IronworksSettings settings)
         {
-            WriteSettingsFile(
-                AppPaths.LegacySettingsFilePath,
-                SerializeLegacyV1Settings(settings));
+            lock (SettingsFileLock)
+            {
+                WriteSettingsFile(
+                    AppPaths.LegacySettingsFilePath,
+                    SerializeLegacyV1Settings(settings));
+            }
         }
 
         internal static IronworksSettings DeserializeSettings(string settingsYaml)
         {
-            var deserializer = new DeserializerBuilder()
-                .WithNamingConvention(UnderscoredNamingConvention.Instance)
-                .IgnoreUnmatchedProperties()
-                .Build();
-
-            return deserializer.Deserialize<IronworksSettings>(
+            return SettingsDeserializer.Deserialize<IronworksSettings>(
                 NormalizeLegacySettingsYaml(settingsYaml));
         }
 
         internal static string SerializeSettings(IronworksSettings settings)
         {
-            var serializer = new SerializerBuilder()
-                .WithNamingConvention(UnderscoredNamingConvention.Instance)
-                .WithTypeInspector(inspector => new SettingsTypeInspector(inspector))
-                .Build();
-
-            return serializer.Serialize(settings);
+            lock (SettingsFileLock)
+            {
+                return SettingsSerializer.Serialize(settings);
+            }
         }
 
         internal static string SerializeLegacyV1Settings(IronworksSettings settings)
         {
-            var serializer = new SerializerBuilder()
-                .WithNamingConvention(UnderscoredNamingConvention.Instance)
-                .WithTypeConverter(new LegacyV1SettingsYamlTypeConverter())
-                .WithTypeInspector(inspector => new SettingsTypeInspector(inspector))
-                .Build();
-
-            return serializer.Serialize(settings);
+            lock (SettingsFileLock)
+            {
+                return LegacyV1SettingsSerializer.Serialize(settings);
+            }
         }
 
         public static bool IsSettingsFileInValid(IronworksSettings settings)
@@ -143,11 +179,7 @@ namespace IronworksTranslator.Models.Settings
             }
 
             NormalizeSettings(settings);
-
-            if (!ChatUISettings.CheckSpecificFontExists(settings.ChatUiSettings, settings.ChatUiSettings.Font))
-            {
-                return false;
-            }
+            ChatUISettings.CheckSpecificFontExists(settings.ChatUiSettings, settings.ChatUiSettings.Font);
 
             return false;
         }
@@ -196,6 +228,7 @@ namespace IronworksTranslator.Models.Settings
             chatUiSettings.ChatWindowOpacity = NormalizeOpacity(chatUiSettings.ChatWindowOpacity, chatUiSettings.WindowOpacity);
             chatUiSettings.DialogueWindowOpacity = NormalizeOpacity(chatUiSettings.DialogueWindowOpacity, chatUiSettings.WindowOpacity);
 
+            translatorSettings.DeeplApiKeys ??= [];
             if (!Enum.IsDefined(translatorSettings.ComposeSourceLanguage))
                 translatorSettings.ComposeSourceLanguage = TranslationLanguageCode.Korean;
             if (!Enum.IsDefined(translatorSettings.ComposeTargetLanguage))
@@ -270,9 +303,9 @@ namespace IronworksTranslator.Models.Settings
             translatorSettings.MiLMMTQuantization = fallbackQuantization;
         }
 
-        private static double NormalizeOpacity(double value, double fallback)
+        internal static double NormalizeOpacity(double value, double fallback)
         {
-            if (value <= 0 || value > 1.0)
+            if (double.IsNaN(value) || value < 0.0 || value > 1.0)
             {
                 return fallback;
             }

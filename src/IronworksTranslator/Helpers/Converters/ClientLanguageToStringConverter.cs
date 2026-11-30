@@ -5,26 +5,26 @@ using System.Windows.Data;
 
 namespace IronworksTranslator.Helpers.Converters
 {
-#pragma warning disable CS8604
     internal class ClientLanguageToStringConverter : IValueConverter
     {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            if (!Enum.IsDefined(typeof(ClientLanguage), value))
+            if (value is not ClientLanguage language || !Enum.IsDefined(typeof(ClientLanguage), language))
             {
                 throw new ArgumentException("ClientLanguageToStringConverterValueMustBeAnEnum");
             }
 
-            var language = (ClientLanguage)value;
-            var enumString = language.ToString();
-
-            return enumString;
+            return EnumExtension.GetDescription(language);
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            return EnumExtension.GetValueFromDescription<ClientLanguage>(value.ToString());
+            if (value is not string description || string.IsNullOrEmpty(description))
+            {
+                return Binding.DoNothing;
+            }
+
+            return EnumExtension.GetValueFromDescription<ClientLanguage>(description);
         }
     }
-#pragma warning restore CS8604
 }

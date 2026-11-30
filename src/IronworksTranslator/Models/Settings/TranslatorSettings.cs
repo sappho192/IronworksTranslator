@@ -45,18 +45,14 @@ namespace IronworksTranslator.Models.Settings
         [TraceMethod]
         public void InitializeCollectionListeners()
         {
-            if (DeeplApiKeys == null)
-            {
-                Log.Fatal("DeeplApiKeys is null");
-                MessageBox.Show(Localizer.GetString("app.exception.description"));
-                return;
-            }
+            DeeplApiKeys ??= [];
+            DeeplApiKeys.CollectionChanged -= DeeplApiKeys_CollectionChanged;
             DeeplApiKeys.CollectionChanged += DeeplApiKeys_CollectionChanged;
         }
 
         private void DeeplApiKeys_CollectionChanged(in NotifyCollectionChangedEventArgs<string> e)
         {
-            if (IronworksSettings.Instance != null)
+            if (!IronworksSettings.IsAutoSaveSuppressed && IronworksSettings.Instance != null)
             {
                 IronworksSettings.UpdateSettingsFile(IronworksSettings.Instance);
             }
@@ -92,7 +88,7 @@ namespace IronworksTranslator.Models.Settings
 
         [ObservableProperty]
         [property: YamlMember(Alias = "deepl_api_keys")]
-        private ObservableList<string>? _deeplApiKeys;
+        private ObservableList<string>? _deeplApiKeys = [];
 
         [ObservableProperty]
         [property: YamlMember(Alias = "deepl_auto_source_language")]
@@ -166,6 +162,12 @@ namespace IronworksTranslator.Models.Settings
         partial void OnLocalModelDevicePriorityChanged(LocalModelDevicePriority value)
         {
             Log.Information("LocalModelDevicePriority changed to {Value}", value);
+        }
+
+        [SaveSettingsOnChange]
+        partial void OnLocalModelDevicePriorityUserSelectedChanged(bool value)
+        {
+            Log.Information("LocalModelDevicePriorityUserSelected changed to {Value}", value);
         }
 
         private void OnLocalModelDevicePriorityMessage(object s, PropertyChangedMessage<LocalModelDevicePriority> m)

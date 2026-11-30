@@ -22,23 +22,40 @@ namespace IronworksTranslator.Models.Settings
             InitFontList();
         }
 
+        private static readonly object FontListLock = new();
+        private static bool _fontListInitialized;
+
         private static void InitFontList()
         {
-            var cond = System.Windows.Markup.XmlLanguage.GetLanguage(System.Globalization.CultureInfo.CurrentCulture.Name);
-            foreach (var font in Fonts.SystemFontFamilies)
+            if (Volatile.Read(ref _fontListInitialized))
             {
-                if (font.FamilyNames.ContainsKey(cond))
-                {
-                    systemFontList.Add(font.FamilyNames[cond]);
-                }
-                else
-                {
-                    systemFontList.Add(font.ToString());
-                }
+                return;
             }
-            systemFontList.Sort();
-            Log.Information($"Loaded {systemFontList.Count} system fonts.");
-            systemFontList.Insert(0, "KoPubWorld Dotum");
+
+            lock (FontListLock)
+            {
+                if (_fontListInitialized)
+                {
+                    return;
+                }
+
+                var cond = System.Windows.Markup.XmlLanguage.GetLanguage(System.Globalization.CultureInfo.CurrentCulture.Name);
+                foreach (var font in Fonts.SystemFontFamilies)
+                {
+                    if (font.FamilyNames.ContainsKey(cond))
+                    {
+                        systemFontList.Add(font.FamilyNames[cond]);
+                    }
+                    else
+                    {
+                        systemFontList.Add(font.ToString());
+                    }
+                }
+                systemFontList.Sort();
+                Log.Information($"Loaded {systemFontList.Count} system fonts.");
+                systemFontList.Insert(0, "KoPubWorld Dotum");
+                Volatile.Write(ref _fontListInitialized, true);
+            }
         }
 
         public static bool CheckSpecificFontExists(ChatUISettings settings, string font)
@@ -85,15 +102,15 @@ namespace IronworksTranslator.Models.Settings
 
         [ObservableProperty]
         [property: YamlMember(Alias = "window_opacity")]
-        private double _windowOpacity;
+        private double _windowOpacity = -1.0;
 
         [ObservableProperty]
         [property: YamlMember(Alias = "chat_window_opacity")]
-        private double _chatWindowOpacity;
+        private double _chatWindowOpacity = -1.0;
 
         [ObservableProperty]
         [property: YamlMember(Alias = "dialogue_window_opacity")]
-        private double _dialogueWindowOpacity;
+        private double _dialogueWindowOpacity = -1.0;
 
         [ObservableProperty]
         [property: YamlMember(Alias = "show_dialogue_in_chat")]

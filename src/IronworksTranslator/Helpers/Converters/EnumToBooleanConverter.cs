@@ -23,8 +23,13 @@ namespace IronworksTranslator.Helpers.Converters
             return enumValue.Equals(value);
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
+            if (value is not true)
+            {
+                return Binding.DoNothing;
+            }
+
             if (parameter is not string enumString)
             {
                 throw new ArgumentException("ExceptionEnumToBooleanConverterParameterMustBeAnEnumName");

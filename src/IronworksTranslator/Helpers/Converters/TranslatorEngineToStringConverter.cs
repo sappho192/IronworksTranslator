@@ -5,26 +5,26 @@ using IronworksTranslator.Models.Enums;
 
 namespace IronworksTranslator.Helpers.Converters
 {
-#pragma warning disable CS8604
     internal class TranslatorEngineToStringConverter : IValueConverter
     {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            if (!Enum.IsDefined(typeof(TranslatorEngine), value))
+            if (value is not TranslatorEngine engine || !Enum.IsDefined(typeof(TranslatorEngine), engine))
             {
                 throw new ArgumentException("TranslatorEngineToStringConverterValueMustBeAnEnum");
             }
 
-            var language = (TranslatorEngine)value;
-            var enumString = language.ToString();
-
-            return enumString;
+            return EnumExtension.GetDescription(engine);
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            return EnumExtension.GetValueFromDescription<TranslatorEngine>(value.ToString());
+            if (value is not string description || string.IsNullOrEmpty(description))
+            {
+                return Binding.DoNothing;
+            }
+
+            return EnumExtension.GetValueFromDescription<TranslatorEngine>(description);
         }
     }
-#pragma warning restore CS8604
 }

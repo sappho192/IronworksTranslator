@@ -6,6 +6,7 @@ public class StringExtensionTests
 {
     [Theory]
     [InlineData("Author: message", ":", "Author")]
+    [InlineData("Author:: message", "::", "Author")]
     [InlineData(": message", ":", ": message")]
     [InlineData("No delimiter", ":", "No delimiter")]
     public void RemoveAfter_RemovesTextAfterFirstDelimiter(string value, string delimiter, string expected)
@@ -15,6 +16,7 @@ public class StringExtensionTests
 
     [Theory]
     [InlineData("Author: message", ":", " message")]
+    [InlineData("Author:: message", "::", " message")]
     [InlineData(": message", ":", ": message")]
     [InlineData("No delimiter", ":", "No delimiter")]
     public void RemoveBefore_RemovesTextBeforeFirstDelimiter(string value, string delimiter, string expected)

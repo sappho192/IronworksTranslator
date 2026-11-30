@@ -9,7 +9,7 @@ namespace IronworksTranslator.Utils.Aspect
         public void Advise(MethodAdviceContext context)
         {
             context.Proceed();
-            if (IronworksSettings.Instance != null)
+            if (!IronworksSettings.IsAutoSaveSuppressed && IronworksSettings.Instance != null)
             {
                 IronworksSettings.UpdateSettingsFile(IronworksSettings.Instance);
             }

@@ -12,9 +12,11 @@ namespace IronworksTranslator.Helpers.Converters
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
         {
-            if (value is not double opacity)
+            if (value is not double opacity || double.IsNaN(opacity))
             {
-                return new SolidColorBrush(Colors.Black);
+                var fallbackBrush = new SolidColorBrush(Colors.Black);
+                fallbackBrush.Freeze();
+                return fallbackBrush;
             }
 
             // Clamp opacity between 0.0 and 1.0
@@ -38,7 +40,9 @@ namespace IronworksTranslator.Helpers.Converters
             byte alpha = (byte)(opacity * 255);
             Color transparentColor = Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B);
 
-            return new SolidColorBrush(transparentColor);
+            var brush = new SolidColorBrush(transparentColor);
+            brush.Freeze();
+            return brush;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

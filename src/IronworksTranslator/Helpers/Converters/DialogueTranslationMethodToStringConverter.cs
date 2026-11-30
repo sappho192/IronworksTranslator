@@ -5,26 +5,26 @@ using System.Windows.Data;
 
 namespace IronworksTranslator.Helpers.Converters
 {
-#pragma warning disable CS8604
     internal class DialogueTranslationMethodToStringConverter : IValueConverter
     {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            if (!Enum.IsDefined(typeof(DialogueTranslationMethod), value))
+            if (value is not DialogueTranslationMethod method || !Enum.IsDefined(typeof(DialogueTranslationMethod), method))
             {
                 throw new ArgumentException("DialogueTranslationMethodToStringConverterValueMustBeAnEnum");
             }
 
-            var language = (DialogueTranslationMethod)value;
-            var enumString = language.ToString();
-
-            return enumString;
+            return EnumExtension.GetDescription(method);
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            return EnumExtension.GetValueFromDescription<DialogueTranslationMethod>(value.ToString());
+            if (value is not string description || string.IsNullOrEmpty(description))
+            {
+                return Binding.DoNothing;
+            }
+
+            return EnumExtension.GetValueFromDescription<DialogueTranslationMethod>(description);
         }
     }
-#pragma warning restore CS8604
 }

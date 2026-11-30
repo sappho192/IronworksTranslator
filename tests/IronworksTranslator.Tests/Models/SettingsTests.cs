@@ -631,6 +631,123 @@ public class SettingsTests
         Assert.Equal(2, (int)TranslatorEngine.MiLMMT);
     }
 
+    [Fact]
+    public void ChatUISettings_MultipleConstructions_DoNotDuplicateSystemFonts()
+    {
+        _ = new ChatUISettings();
+        var countAfterFirst = ChatUISettings.systemFontList.Count;
+        var defaultFontCountAfterFirst = ChatUISettings.systemFontList.Count(f => f == "KoPubWorld Dotum");
+
+        _ = new ChatUISettings();
+        var countAfterSecond = ChatUISettings.systemFontList.Count;
+        var defaultFontCountAfterSecond = ChatUISettings.systemFontList.Count(f => f == "KoPubWorld Dotum");
+
+        Assert.True(countAfterFirst > 0);
+        Assert.Equal(countAfterFirst, countAfterSecond);
+        Assert.Equal(1, defaultFontCountAfterFirst);
+        Assert.Equal(1, defaultFontCountAfterSecond);
+    }
+
+    [Fact]
+    public void ChannelSettings_PartialYamlUpdate_ReflectsInChatChannelsAndOmitsAnchorList()
+    {
+        var yaml = """
+            ui_settings:
+              is_tos_displayed: true
+            chat_ui_settings:
+              font: KoPubWorld Dotum
+            translator_settings:
+              translator_engine: Papago
+            channel_settings:
+              preset_name: Default
+              echo:
+                code: Echo
+                show: false
+                major_language: English
+                color: White
+            """;
+
+        var settings = IronworksSettings.DeserializeSettings(yaml);
+        var echoFromList = settings.ChannelSettings!.ChatChannels.Single(c => c.Code == ChatCode.Echo);
+
+        Assert.False(settings.ChannelSettings.Echo.Show);
+        Assert.Same(settings.ChannelSettings.Echo, echoFromList);
+        Assert.False(echoFromList.Show);
+
+        var serialized = IronworksSettings.SerializeSettings(settings);
+        Assert.DoesNotContain("chat_channels:", serialized);
+    }
+
+    [Fact]
+    public void Opacity_ZeroSliderMinimumSurvivesRoundTrip_WhileOmittedLegacyYamlFallsBackToOne()
+    {
+        var minOpacity = new IronworksTranslator.Helpers.LogScale(0.01, 1.0).Scale(0.01);
+        Assert.Equal(0.0, minOpacity);
+
+        var settings = IronworksSettings.CreateDefault();
+        settings.ChatUiSettings!.WindowOpacity = minOpacity;
+        settings.ChatUiSettings.ChatWindowOpacity = minOpacity;
+        settings.ChatUiSettings.DialogueWindowOpacity = minOpacity;
+
+        var yaml = IronworksSettings.SerializeSettings(settings);
+        var restored = IronworksSettings.DeserializeSettings(yaml);
+        IronworksSettings.NormalizeSettings(restored, LocalModelDevicePriority.Cuda);
+
+        Assert.Equal(0.0, restored.ChatUiSettings!.WindowOpacity);
+        Assert.Equal(0.0, restored.ChatUiSettings.ChatWindowOpacity);
+        Assert.Equal(0.0, restored.ChatUiSettings.DialogueWindowOpacity);
+
+        var legacyYaml = """
+            ui_settings:
+              is_tos_displayed: true
+            chat_ui_settings:
+              font: KoPubWorld Dotum
+              window_opacity: 0.75
+            translator_settings:
+              translator_engine: Papago
+            channel_settings:
+              preset_name: Default
+            """;
+        var legacyRestored = IronworksSettings.DeserializeSettings(legacyYaml);
+        IronworksSettings.NormalizeSettings(legacyRestored, LocalModelDevicePriority.Cuda);
+
+        Assert.Equal(0.75, legacyRestored.ChatUiSettings!.WindowOpacity);
+        Assert.Equal(0.75, legacyRestored.ChatUiSettings.ChatWindowOpacity);
+        Assert.Equal(0.75, legacyRestored.ChatUiSettings.DialogueWindowOpacity);
+        Assert.Equal(1.0, IronworksSettings.NormalizeOpacity(double.NaN, 1.0));
+    }
+
+    [Fact]
+    public void TranslatorSettings_NullDeeplApiKeysNormalizesToEmptyList_AndSuppressAutoSaveWorks()
+    {
+        var yaml = """
+            ui_settings:
+              is_tos_displayed: true
+            chat_ui_settings:
+              font: KoPubWorld Dotum
+            translator_settings:
+              translator_engine: Papago
+              deepl_api_keys: null
+            channel_settings:
+              preset_name: Default
+            """;
+
+        var settings = IronworksSettings.DeserializeSettings(yaml);
+        IronworksSettings.NormalizeSettings(settings, LocalModelDevicePriority.Cuda);
+
+        Assert.NotNull(settings.TranslatorSettings!.DeeplApiKeys);
+        Assert.Empty(settings.TranslatorSettings.DeeplApiKeys!);
+        settings.TranslatorSettings.InitializeCollectionListeners();
+        settings.TranslatorSettings.InitializeCollectionListeners();
+
+        Assert.False(IronworksSettings.IsAutoSaveSuppressed);
+        using (IronworksSettings.SuppressAutoSave())
+        {
+            Assert.True(IronworksSettings.IsAutoSaveSuppressed);
+        }
+        Assert.False(IronworksSettings.IsAutoSaveSuppressed);
+    }
+
     private sealed class Beta2SettingsContract
     {
         public Beta2TranslatorSettings? TranslatorSettings { get; set; }
