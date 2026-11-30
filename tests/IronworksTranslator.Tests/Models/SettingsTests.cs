@@ -748,6 +748,50 @@ public class SettingsTests
         Assert.False(IronworksSettings.IsAutoSaveSuppressed);
     }
 
+    [Fact]
+    public void DeserializeSettings_LegacyAnchoredChatChannels_PreservesChannelSettingsWithoutThrowing()
+    {
+        const string legacyAnchoredYaml = """
+            ui_settings:
+              theme: Dark
+              app_language: Korean
+            chat_ui_settings:
+              font: KoPubWorld Dotum
+            translator_settings:
+              client_language: Korean
+              translator_engine: MiLMMT
+            channel_settings:
+              preset_name: Default
+              chat_channels:
+              - &o0
+                show: false
+                code: Echo
+                major_language: English
+                color: '#112233'
+              - &o1
+                show: true
+                code: Say
+                major_language: Japanese
+                color: '#445566'
+              echo: *o0
+              say: *o1
+            """;
+
+        var settings = IronworksSettings.DeserializeSettings(legacyAnchoredYaml);
+
+        Assert.NotNull(settings.ChannelSettings);
+        Assert.False(settings.ChannelSettings!.Echo.Show);
+        Assert.Equal(ClientLanguage.English, settings.ChannelSettings.Echo.MajorLanguage);
+        Assert.Equal("#112233", settings.ChannelSettings.Echo.Color);
+        Assert.True(settings.ChannelSettings.Say.Show);
+        Assert.Equal("#445566", settings.ChannelSettings.Say.Color);
+
+        var reserialized = IronworksSettings.SerializeSettings(settings);
+        Assert.DoesNotContain("&o0", reserialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("*o0", reserialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("chat_channels:", reserialized, StringComparison.Ordinal);
+    }
+
     private sealed class Beta2SettingsContract
     {
         public Beta2TranslatorSettings? TranslatorSettings { get; set; }

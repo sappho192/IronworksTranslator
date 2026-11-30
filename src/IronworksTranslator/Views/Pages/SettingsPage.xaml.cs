@@ -63,8 +63,30 @@ namespace IronworksTranslator.Views.Pages
             if (!_isInitialized || sender is not NumberBox numberBox) return;
             numberBox.Value ??= IronworksSettings.Instance.ChatUiSettings.ChatboxFontSize;
 
+            ApplyChatFontSize((int)Math.Round(numberBox.Value.Value));
+        }
+
+        private void ChatFontSize_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!_isInitialized || sender is not NumberBox numberBox) return;
+            if (TryParseInRange(numberBox.Text, (int)numberBox.Minimum, (int)numberBox.Maximum, out var fontSize))
+            {
+                var caret = numberBox.CaretIndex;
+                ApplyChatFontSize(fontSize);
+                RestoreCaretIfFocused(numberBox, caret);
+            }
+        }
+
+        private void ApplyChatFontSize(int fontSize)
+        {
+            var clamped = Math.Clamp(fontSize, 8, 32);
+            if (ViewModel.ChatBoxFontSize != clamped)
+            {
+                ViewModel.ChatBoxFontSize = clamped;
+            }
+
             var chatWindowViewModel = App.GetService<ChatWindowViewModel>();
-            chatWindowViewModel?.ChangeChatFontSize((int)numberBox.Value);
+            chatWindowViewModel?.ChangeChatFontSize(clamped);
         }
 
         private void nbDialogueFontSize_ValueChanged(object sender, RoutedEventArgs e)
@@ -72,8 +94,30 @@ namespace IronworksTranslator.Views.Pages
             if (!_isInitialized || sender is not NumberBox numberBox) return;
             numberBox.Value ??= IronworksSettings.Instance.ChatUiSettings.DialogueFontSize;
 
+            ApplyDialogueFontSize((int)Math.Round(numberBox.Value.Value));
+        }
+
+        private void nbDialogueFontSize_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!_isInitialized || sender is not NumberBox numberBox) return;
+            if (TryParseInRange(numberBox.Text, (int)numberBox.Minimum, (int)numberBox.Maximum, out var fontSize))
+            {
+                var caret = numberBox.CaretIndex;
+                ApplyDialogueFontSize(fontSize);
+                RestoreCaretIfFocused(numberBox, caret);
+            }
+        }
+
+        private void ApplyDialogueFontSize(int fontSize)
+        {
+            var clamped = Math.Clamp(fontSize, 8, 32);
+            if (ViewModel.DialogueFontSize != clamped)
+            {
+                ViewModel.DialogueFontSize = clamped;
+            }
+
             var dialogueWindow = App.GetService<DialogueWindow>();
-            dialogueWindow?.ChangeDialogueFontSize((int)numberBox.Value);
+            dialogueWindow?.ChangeDialogueFontSize(clamped);
         }
 
         private void ChatMargin_ValueChanged(object sender, RoutedEventArgs e)
@@ -81,8 +125,49 @@ namespace IronworksTranslator.Views.Pages
             if (!_isInitialized || sender is not NumberBox numberBox) return;
             numberBox.Value ??= IronworksSettings.Instance.ChatUiSettings.ChatMargin;
 
+            ApplyChatMargin((int)Math.Round(numberBox.Value.Value));
+        }
+
+        private void ChatMargin_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!_isInitialized || sender is not NumberBox numberBox) return;
+            if (TryParseInRange(numberBox.Text, (int)numberBox.Minimum, (int)numberBox.Maximum, out var margin))
+            {
+                var caret = numberBox.CaretIndex;
+                ApplyChatMargin(margin);
+                RestoreCaretIfFocused(numberBox, caret);
+            }
+        }
+
+        private static void RestoreCaretIfFocused(NumberBox numberBox, int caret)
+        {
+            if (numberBox.IsKeyboardFocusWithin)
+            {
+                numberBox.CaretIndex = Math.Clamp(caret, 0, numberBox.Text?.Length ?? 0);
+            }
+        }
+
+        private void ApplyChatMargin(int margin)
+        {
+            var clamped = Math.Clamp(margin, 0, 10);
+            if (ViewModel.ChatMargin != clamped)
+            {
+                ViewModel.ChatMargin = clamped;
+            }
+
             var chatWindowViewModel = App.GetService<ChatWindowViewModel>();
-            chatWindowViewModel?.ChangeChatMargin((int)numberBox.Value);
+            chatWindowViewModel?.ChangeChatMargin(clamped);
+        }
+
+        private static bool TryParseInRange(string? text, int min, int max, out int value)
+        {
+            if (int.TryParse(text?.Trim(), out value) && value >= min && value <= max)
+            {
+                return true;
+            }
+
+            value = 0;
+            return false;
         }
 
         private void ChatFontFamily_SelectionChanged(object sender, SelectionChangedEventArgs e)

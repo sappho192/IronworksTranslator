@@ -415,7 +415,8 @@
                         </ui:CardControl.Header>
                         <ui:NumberBox Name="nbChatFontSize" Minimum="8" Maximum="32" MaxDecimalPlaces="0"
                             ValueChanged="ChatFontSize_ValueChanged"
-                            Value="{Binding ViewModel.ChatBoxFontSize}" PlaceholderEnabled="False" ClearButtonEnabled="False"/>
+                            TextChanged="ChatFontSize_TextChanged"
+                            Value="{Binding ViewModel.ChatBoxFontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderEnabled="False" ClearButtonEnabled="False"/>
                     </ui:CardControl>
                     <ui:CardControl Icon="{ui:SymbolIcon TextFont24}">
                         <ui:CardControl.Header>
@@ -423,7 +424,8 @@
                         </ui:CardControl.Header>
                         <ui:NumberBox Name="nbDialogueFontSize" Minimum="8" Maximum="32" MaxDecimalPlaces="0"
                             ValueChanged="nbDialogueFontSize_ValueChanged"
-                            Value="{Binding ViewModel.DialogueFontSize}" PlaceholderEnabled="False" ClearButtonEnabled="False"/>
+                            TextChanged="nbDialogueFontSize_TextChanged"
+                            Value="{Binding ViewModel.DialogueFontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderEnabled="False" ClearButtonEnabled="False"/>
                     </ui:CardControl>
                     <ui:CardControl Icon="{ui:SymbolIcon TextEffects24}">
                         <ui:CardControl.Header>
@@ -442,7 +444,8 @@
                         </ui:CardControl.Header>
                         <ui:NumberBox Name="nbChatMargin" Minimum="0" Maximum="10" MaxDecimalPlaces="0"
                             ValueChanged="ChatMargin_ValueChanged"
-                            Value="{Binding ViewModel.ChatMargin}" PlaceholderEnabled="False" ClearButtonEnabled="False"/>
+                            TextChanged="ChatMargin_TextChanged"
+                            Value="{Binding ViewModel.ChatMargin, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderEnabled="False" ClearButtonEnabled="False"/>
                     </ui:CardControl>
                     <ui:CardControl Icon="{ui:SymbolIcon PositionForward24}">
                         <ui:CardControl.Header>

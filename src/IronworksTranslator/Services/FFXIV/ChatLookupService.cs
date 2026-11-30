@@ -47,7 +47,6 @@ namespace IronworksTranslator.Services.FFXIV
         public ChatLookupService()
         {
             AttachGame();
-            NotifyDashboardAttachedState(Attached);
         }
 
         public void Initialize()
@@ -152,14 +151,9 @@ namespace IronworksTranslator.Services.FFXIV
                 dashboard.InitTranslatorToggle();
             }
 
-            if (dispatcher.CheckAccess())
-            {
-                Apply();
-            }
-            else
-            {
-                dispatcher.BeginInvoke((Action)Apply);
-            }
+            // Always dispatch asynchronously so we never synchronously re-enter DI
+            // singleton construction (DashboardViewModel injects ChatLookupService).
+            dispatcher.BeginInvoke((Action)Apply);
         }
 
         public Task StartAsync(CancellationToken stoppingToken)

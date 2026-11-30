@@ -5,6 +5,8 @@ using IronworksTranslator.Utils.Aspect;
 using Serilog;
 using System.IO;
 using Wpf.Ui.Appearance;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -26,6 +28,7 @@ namespace IronworksTranslator.Models.Settings
         private static readonly ISerializer SettingsSerializer = new SerializerBuilder()
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
             .WithTypeInspector(inspector => new SettingsTypeInspector(inspector))
+            .DisableAliases()
             .Build();
 
         private static readonly ISerializer LegacyV1SettingsSerializer = new SerializerBuilder()
@@ -192,8 +195,67 @@ namespace IronworksTranslator.Models.Settings
 
         internal static IronworksSettings DeserializeSettings(string settingsYaml)
         {
-            return SettingsDeserializer.Deserialize<IronworksSettings>(
-                NormalizeLegacySettingsYaml(settingsYaml));
+            var normalized = NormalizeLegacySettingsYaml(settingsYaml);
+            normalized = ExpandLegacyYamlAnchors(normalized);
+            return SettingsDeserializer.Deserialize<IronworksSettings>(normalized);
+        }
+
+        private static string ExpandLegacyYamlAnchors(string yaml)
+        {
+            if (string.IsNullOrWhiteSpace(yaml)
+                || (!yaml.Contains("&o", StringComparison.Ordinal) && !yaml.Contains("*o", StringComparison.Ordinal)))
+            {
+                return yaml;
+            }
+
+            var stream = new YamlStream();
+            using (var reader = new StringReader(yaml))
+            {
+                stream.Load(reader);
+            }
+
+            if (stream.Documents.Count == 0)
+            {
+                return yaml;
+            }
+
+            if (stream.Documents[0].RootNode is YamlMappingNode root
+                && root.Children.TryGetValue(new YamlScalarNode("channel_settings"), out var channelNode)
+                && channelNode is YamlMappingNode channelMap)
+            {
+                // Pre-931b3db settings files serialized chat_channels with &oN anchors
+                // referenced by echo: *o0 etc. Removing chat_channels after YamlStream
+                // has resolved every alias and saving with assignAnchors: false inlines
+                // every channel mapping cleanly.
+                channelMap.Children.Remove(new YamlScalarNode("chat_channels"));
+            }
+
+            ClearAnchorsRecursive(stream.Documents[0].RootNode);
+
+            using var writer = new StringWriter();
+            stream.Save(writer, assignAnchors: false);
+            return writer.ToString();
+        }
+
+        private static void ClearAnchorsRecursive(YamlNode node)
+        {
+            node.Anchor = AnchorName.Empty;
+            switch (node)
+            {
+                case YamlMappingNode map:
+                    foreach (var entry in map.Children)
+                    {
+                        ClearAnchorsRecursive(entry.Key);
+                        ClearAnchorsRecursive(entry.Value);
+                    }
+                    break;
+                case YamlSequenceNode seq:
+                    foreach (var child in seq.Children)
+                    {
+                        ClearAnchorsRecursive(child);
+                    }
+                    break;
+            }
         }
 
         internal static string SerializeSettings(IronworksSettings settings)

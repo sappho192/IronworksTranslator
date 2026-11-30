@@ -112,6 +112,12 @@ namespace IronworksTranslator.Views.Windows
 
         public void ChangeDialogueFontSize(int fontSize)
         {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.Invoke(() => ChangeDialogueFontSize(fontSize));
+                return;
+            }
+
             tbDialogueTextBox.FontSize = fontSize;
         }
 

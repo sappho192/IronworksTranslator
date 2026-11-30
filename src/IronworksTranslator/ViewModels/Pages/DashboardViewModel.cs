@@ -75,6 +75,8 @@ namespace IronworksTranslator.ViewModels.Pages
             _appUpdateService = appUpdateService;
             _releaseNotesService = releaseNotesService;
             _chatLookupService = chatLookupService;
+            IsTranslatorActive = _chatLookupService.Attached;
+            InitTranslatorToggle();
         }
 
         public async Task LoadReleaseNotesAsync(CancellationToken cancellationToken = default)
