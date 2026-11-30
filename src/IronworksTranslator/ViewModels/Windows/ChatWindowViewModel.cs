@@ -24,7 +24,7 @@ using MenuItem = Wpf.Ui.Controls.MenuItem;
 
 namespace IronworksTranslator.ViewModels.Windows
 {
-    public partial class ChatWindowViewModel : ObservableRecipient
+    public partial class ChatWindowViewModel : ObservableRecipient, IDisposable
     {
 #pragma warning disable CS8602
         [ObservableProperty]
@@ -48,6 +48,7 @@ namespace IronworksTranslator.ViewModels.Windows
 
         // Semaphore to ensure messages are processed sequentially
         private readonly SemaphoreSlim _translationSemaphore = new(1, 1);
+        private int _disposed;
 
 #if DEBUG
         private const bool IsRetranslateUiEnabled = true;
@@ -84,6 +85,11 @@ namespace IronworksTranslator.ViewModels.Windows
 #pragma warning disable CS8602
         private void UpdateChatbox(object? sender, EventArgs e)
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
             if (!_translationSemaphore.Wait(0))
             {
                 // Preserve FIFO delivery: queued messages must not supersede the
@@ -98,6 +104,56 @@ namespace IronworksTranslator.ViewModels.Windows
             }
 
             _ = Task.Run(() => ProcessChatAsync(chat));
+        }
+
+        private static async Task InvokeOnUiThreadAsync(Action action)
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
+            if (dispatcher.CheckAccess())
+            {
+                action();
+                return;
+            }
+
+            try
+            {
+                await dispatcher.InvokeAsync(action);
+            }
+            catch (TaskCanceledException)
+            {
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            Messenger.UnregisterAll(this);
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted)
+            {
+                if (dispatcher.CheckAccess())
+                {
+                    chatboxTimer.Stop();
+                    chatboxTimer.Tick -= UpdateChatbox;
+                }
+                else
+                {
+                    dispatcher.BeginInvoke(() =>
+                    {
+                        chatboxTimer.Stop();
+                        chatboxTimer.Tick -= UpdateChatbox;
+                    });
+                }
+            }
         }
 
         private async Task ProcessChatAsync(ChatLogItem chat)
@@ -159,7 +215,7 @@ namespace IronworksTranslator.ViewModels.Windows
                             string.Empty,
                             MiLMMTTranslationKind.Chat,
                             CancellationToken.None);
-                    Application.Current.Dispatcher.Invoke(() =>
+                    await InvokeOnUiThreadAsync(() =>
                     {
                         AddMessage(text, channel);
                         Diet();
@@ -183,7 +239,7 @@ namespace IronworksTranslator.ViewModels.Windows
                             string.Empty,
                             MiLMMTTranslationKind.Chat,
                             CancellationToken.None);
-                    Application.Current.Dispatcher.Invoke(() =>
+                    await InvokeOnUiThreadAsync(() =>
                     {
                         AddMessage(text, channel);
                         Diet();
@@ -212,7 +268,7 @@ namespace IronworksTranslator.ViewModels.Windows
                             author,
                             MiLMMTTranslationKind.Chat,
                             CancellationToken.None);
-                    Application.Current.Dispatcher.Invoke(() =>
+                    await InvokeOnUiThreadAsync(() =>
                     {
                         AddMessage(text, channel, author);
                         Diet();
@@ -241,9 +297,9 @@ namespace IronworksTranslator.ViewModels.Windows
                         channel.MajorLanguage,
                         CancellationToken.None);
                     DialogueEntry? dialogueEntry = CreateDialogueEntry(text);
-                    Application.Current.Dispatcher.Invoke(() =>
+                    await InvokeOnUiThreadAsync(() =>
                     {
-                        App.GetService<DialogueWindow>().PushDialogueTextBox(dialogueEntry, text);
+                        App.GetService<DialogueWindow>()?.PushDialogueTextBox(dialogueEntry, text);
                     });
                 }
             }
@@ -763,45 +819,53 @@ namespace IronworksTranslator.ViewModels.Windows
             }
         }
 
-        private string ReTranslate(TranslationText tText, TranslatorEngine api)
+        private async Task ReTranslateParagraphAsync(TranslationParagraph tParagraph, TranslatorEngine api)
         {
+            var tText = tParagraph.Text;
             var modelProfile = api == TranslatorEngine.MiLMMT
                 ? MiLMMTModelProfiles.GetEffectiveCurrent()
                 : null;
-            string newMessage = Translate(tText.OriginalText, (ClientLanguage)tText.SourceLanguage, api);
+            string newMessage = await Task.Run(() => TranslateAsync(
+                tText.OriginalText,
+                (ClientLanguage)tText.SourceLanguage,
+                MiLMMTTranslationKind.Manual,
+                CancellationToken.None,
+                api)).ConfigureAwait(false);
             tText.TranslatedText = newMessage;
             PopulateTranslationMetadata(tText, api, modelProfile);
-            string? translated = string.IsNullOrEmpty(tText.Author) ? newMessage : $"{tText.Author}: {newMessage}";
-            return translated;
+            string translated = string.IsNullOrEmpty(tText.Author) ? newMessage : $"{tText.Author}: {newMessage}";
+            await InvokeOnUiThreadAsync(() => ReplaceTextInParagraph(tParagraph.Paragraph, translated));
         }
 
-        private void DeepLRetranslate_Click(object sender, RoutedEventArgs e)
+        private async void DeepLRetranslate_Click(object sender, RoutedEventArgs e)
         {
-            if (((MenuItem)sender).Tag is TranslationParagraph tParagraph)
+            await HandleRetranslateClickAsync(sender, TranslatorEngine.DeepL_API);
+        }
+
+        private async void PapagoRetranslate_Click(object sender, RoutedEventArgs e)
+        {
+            await HandleRetranslateClickAsync(sender, TranslatorEngine.Papago);
+        }
+
+        private async void MiLMMTRetranslate_Click(object sender, RoutedEventArgs e)
+        {
+            await HandleRetranslateClickAsync(sender, TranslatorEngine.MiLMMT);
+        }
+
+        private async Task HandleRetranslateClickAsync(object sender, TranslatorEngine api)
+        {
+            if (sender is not MenuItem { Tag: TranslationParagraph tParagraph })
             {
-                var tText = tParagraph.Text;
-                var api = TranslatorEngine.DeepL_API;
-                ReplaceTextInParagraph(tParagraph.Paragraph, ReTranslate(tText, api));
+                return;
             }
-        }
 
-        private void PapagoRetranslate_Click(object sender, RoutedEventArgs e)
-        {
-            if (((MenuItem)sender).Tag is TranslationParagraph tParagraph)
+            try
             {
-                var tText = tParagraph.Text;
-                var api = TranslatorEngine.Papago;
-                ReplaceTextInParagraph(tParagraph.Paragraph, ReTranslate(tText, api));
+                await ReTranslateParagraphAsync(tParagraph, api);
             }
-        }
-
-        private void MiLMMTRetranslate_Click(object sender, RoutedEventArgs e)
-        {
-            if (((MenuItem)sender).Tag is TranslationParagraph tParagraph)
+            catch (Exception ex)
             {
-                var tText = tParagraph.Text;
-                var api = TranslatorEngine.MiLMMT;
-                ReplaceTextInParagraph(tParagraph.Paragraph, ReTranslate(tText, api));
+                Log.Error(ex, "Failed to re-translate chat paragraph with {Engine}.", api);
             }
         }
 
@@ -982,7 +1046,14 @@ namespace IronworksTranslator.ViewModels.Windows
 
         private async void Report_Click(object sender, RoutedEventArgs e)
         {
-            await DoReport(sender);
+            try
+            {
+                await DoReport(sender);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to open translation report dialog from chat window.");
+            }
         }
 
         [TraceMethod]

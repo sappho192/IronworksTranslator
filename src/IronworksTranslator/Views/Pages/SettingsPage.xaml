@@ -387,7 +387,7 @@
                                             PlaceholderEnabled="True" PlaceholderText="aaaaaaaa-bbbb-1111-2222-cccccccccccc"/>-->
                                         <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
                                             <Button Content="{i18n:StringLocalizer add}" 
-                                                Command="{Binding ViewModel.AddDeepLApiKeyCommand, IsAsync=True}"
+                                                Command="{Binding ViewModel.AddDeepLApiKeyCommand}"
                                                 CommandParameter="{StaticResource DialogContent}"/>
                                             <Border Width="8"/>
                                             <Button Content="{i18n:StringLocalizer remove}"

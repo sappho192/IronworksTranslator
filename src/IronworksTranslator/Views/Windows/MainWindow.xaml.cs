@@ -60,17 +60,12 @@ namespace IronworksTranslator.Views.Windows
 
             // Make sure that closing this window will begin the process of closing the application.
             Log.Information("MainWindow closed; shutting down application.");
-            Application.Current.Shutdown();
-        }
-
-        INavigationView INavigationWindow.GetNavigation()
-        {
-            throw new NotImplementedException();
+            App.RequestShutdown();
         }
 
         public void SetServiceProvider(IServiceProvider serviceProvider)
         {
-            throw new NotImplementedException();
+            RootNavigation.SetServiceProvider(serviceProvider);
         }
     }
 #pragma warning restore CS8602

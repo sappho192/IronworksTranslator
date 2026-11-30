@@ -129,15 +129,7 @@ namespace IronworksTranslator.Views.Windows
             double windowTop = IronworksSettings.Instance.UiSettings.ChatWindowTop;
             double windowLeft = IronworksSettings.Instance.UiSettings.ChatWindowLeft;
             string? deviceName = IronworksSettings.Instance.UiSettings.ChatWindowScreen;
-            if (windowTop != 0 && windowLeft != 0)
-            {
-                var mainScreen = Screen.AllScreens.Where(screen => screen.DeviceName.Equals(deviceName)).FirstOrDefault();
-                mainScreen ??= Screen.PrimaryScreen;
-
-                WindowHelper.SetWindowPosition(mainWindow, WpfScreenHelper.Enum.WindowPositions.Center, mainScreen);
-                mainWindow.Left = windowLeft;
-                mainWindow.Top = windowTop;
-            }
+            WindowChecker.RestoreWindowPosition(mainWindow, windowTop, windowLeft, deviceName);
         }
 #pragma warning restore CS8602
     }

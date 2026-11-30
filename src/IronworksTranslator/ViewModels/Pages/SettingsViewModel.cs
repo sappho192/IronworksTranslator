@@ -403,37 +403,53 @@ namespace IronworksTranslator.ViewModels.Pages
 
         public void RefreshLogDirectorySize()
         {
-            LogDirectorySize = FormatBytes(GetDirectorySize(AppPaths.LogsDirectory));
+            _ = RefreshLogDirectorySizeAsync();
+        }
+
+        public async Task RefreshLogDirectorySizeAsync()
+        {
+            try
+            {
+                var size = await Task.Run(() => GetDirectorySize(AppPaths.LogsDirectory));
+                LogDirectorySize = FormatBytes(size);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed to compute log directory size.");
+            }
         }
 
         [RelayCommand]
         [TraceMethod]
-        private void OnClearLogDirectory()
+        private async Task OnClearLogDirectory()
         {
             if (!Directory.Exists(AppPaths.LogsDirectory))
             {
                 return;
             }
 
-            string[] filePaths = Directory
-                .GetFiles(AppPaths.LogsDirectory, "*.*")
-                .Where(filePath =>
-                    string.Equals(Path.GetExtension(filePath), ".iwlog", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Path.GetExtension(filePath), ".txt", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-            foreach (string filePath in filePaths)
+            await Task.Run(() =>
             {
-                try
+                string[] filePaths = Directory
+                    .GetFiles(AppPaths.LogsDirectory, "*.*")
+                    .Where(filePath =>
+                        string.Equals(Path.GetExtension(filePath), ".iwlog", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Path.GetExtension(filePath), ".txt", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                foreach (string filePath in filePaths)
                 {
-                    File.Delete(filePath);
+                    try
+                    {
+                        File.Delete(filePath);
+                    }
+                    catch (IOException ex)
+                    {
+                        Log.Error(ex, "Failed to delete log file {LogFile}.", filePath);
+                    }
                 }
-                catch (IOException ex)
-                {
-                    Log.Error(ex, "Failed to delete log file {LogFile}.", filePath);
-                }
-            }
+            });
 
-            RefreshLogDirectorySize();
+            await RefreshLogDirectorySizeAsync();
         }
 
         [RelayCommand]
@@ -515,61 +531,84 @@ namespace IronworksTranslator.ViewModels.Pages
         [TraceMethod]
         private async Task OnAddDeepLApiKey(object content)
         {
-            ContentDialogResult dialogResult = await _contentDialogService.ShowSimpleDialogAsync(
-                new SimpleContentDialogCreateOptions()
-                {
-                    Title = Localizer.GetString("settings.translator.engine.apikey"),
-                    Content = content,
-                    PrimaryButtonText = Localizer.GetString("confirm"),
-                    CloseButtonText = Localizer.GetString("cancel"),
-                }
-            );
-
-            var resultBool = dialogResult switch
+            ResetNewDeepLApiKeyInput(content);
+            try
             {
-                ContentDialogResult.Primary => true,
-                ContentDialogResult.Secondary => false,
-                _ => false
-            };
+                ContentDialogResult dialogResult = await _contentDialogService.ShowSimpleDialogAsync(
+                    new SimpleContentDialogCreateOptions()
+                    {
+                        Title = Localizer.GetString("settings.translator.engine.apikey"),
+                        Content = content,
+                        PrimaryButtonText = Localizer.GetString("confirm"),
+                        CloseButtonText = Localizer.GetString("cancel"),
+                    }
+                );
 
-            if (!resultBool)
-                return;
-
-            var apiKey = NewDeepLApiKey.Trim();
-
-            if (string.IsNullOrEmpty(apiKey))
-                return;
-            
-            // Check if the API key already exists
-            if (DeeplApiKeys.Any(key => key == apiKey))
-            {
-                var errorDialog = new Wpf.Ui.Controls.MessageBox
+                var resultBool = dialogResult switch
                 {
-                    Title = Localizer.GetString("error"),
-                    Content = Localizer.GetString("settings.translator.engine.apikey.exists"),
-                    CloseButtonText = Localizer.GetString("huh")
+                    ContentDialogResult.Primary => true,
+                    ContentDialogResult.Secondary => false,
+                    _ => false
                 };
-#pragma warning disable CS4014
-                errorDialog.ShowDialogAsync();
-#pragma warning restore CS4014
-                return;
-            }
 
-            IronworksSettings.Instance.TranslatorSettings.DeeplApiKeys.Add(apiKey);
+                if (!resultBool)
+                    return;
+
+                var apiKey = NewDeepLApiKey.Trim();
+
+                if (string.IsNullOrEmpty(apiKey))
+                    return;
+
+                // Check if the API key already exists
+                if (DeeplApiKeys.Any(key => key == apiKey))
+                {
+                    var errorDialog = new Wpf.Ui.Controls.MessageBox
+                    {
+                        Title = Localizer.GetString("error"),
+                        Content = Localizer.GetString("settings.translator.engine.apikey.exists"),
+                        CloseButtonText = Localizer.GetString("huh")
+                    };
+                    await errorDialog.ShowDialogAsync();
+                    return;
+                }
+
+                IronworksSettings.Instance.TranslatorSettings.DeeplApiKeys.Add(apiKey);
+            }
+            finally
+            {
+                ResetNewDeepLApiKeyInput(content);
+            }
+        }
+
+        private void ResetNewDeepLApiKeyInput(object? content)
+        {
+            NewDeepLApiKey = string.Empty;
+            if (content is System.Windows.Controls.Panel panel)
+            {
+                foreach (var textBox in panel.Children.OfType<System.Windows.Controls.TextBox>())
+                {
+                    textBox.Text = string.Empty;
+                }
+            }
+            else if (content is System.Windows.Controls.TextBox singleTextBox)
+            {
+                singleTextBox.Text = string.Empty;
+            }
         }
 
         [RelayCommand]
         [TraceMethod]
         private void OnRemoveDeepLApiKeyInfo()
         {
-            if (SelectedDeeplApiKeyIndex < 0)
+            var keys = IronworksSettings.Instance.TranslatorSettings.DeeplApiKeys;
+            if (keys == null || SelectedDeeplApiKeyIndex < 0 || SelectedDeeplApiKeyIndex >= keys.Count)
                 return;
-            IronworksSettings.Instance.TranslatorSettings.DeeplApiKeys.RemoveAt(SelectedDeeplApiKeyIndex);
-            if (IronworksSettings.Instance.TranslatorSettings.DeeplApiKeys.Count == 0)
+            keys.RemoveAt(SelectedDeeplApiKeyIndex);
+            if (keys.Count == 0 && TranslatorEngine == TranslatorEngine.DeepL_API)
             {
                 System.Windows.MessageBox.Show(Localizer.GetString("settings.translator.engine.default.fallback"));
-                TranslatorEngine = (TranslatorEngine)0;
-                TranslatorEngineIndex = 0;
+                TranslatorEngine = TranslatorEngine.Papago;
+                TranslatorEngineIndex = (int)TranslatorEngine.Papago;
             }
         }
     }

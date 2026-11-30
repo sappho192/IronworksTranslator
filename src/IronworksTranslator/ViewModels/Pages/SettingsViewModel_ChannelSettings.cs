@@ -457,35 +457,35 @@ namespace IronworksTranslator.ViewModels.Pages
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell1Channel = IronworksSettings.Instance.ChannelSettings.Linkshell1.Show;
+        private bool _showCwLinkshell1Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell1.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell2Channel = IronworksSettings.Instance.ChannelSettings.Linkshell2.Show;
+        private bool _showCwLinkshell2Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell2.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell3Channel = IronworksSettings.Instance.ChannelSettings.Linkshell3.Show;
+        private bool _showCwLinkshell3Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell3.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell4Channel = IronworksSettings.Instance.ChannelSettings.Linkshell4.Show;
+        private bool _showCwLinkshell4Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell4.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell5Channel = IronworksSettings.Instance.ChannelSettings.Linkshell5.Show;
+        private bool _showCwLinkshell5Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell5.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell6Channel = IronworksSettings.Instance.ChannelSettings.Linkshell6.Show;
+        private bool _showCwLinkshell6Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell6.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell7Channel = IronworksSettings.Instance.ChannelSettings.Linkshell7.Show;
+        private bool _showCwLinkshell7Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell7.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _showCwLinkshell8Channel = IronworksSettings.Instance.ChannelSettings.Linkshell8.Show;
+        private bool _showCwLinkshell8Channel = IronworksSettings.Instance.ChannelSettings.CwLinkshell8.Show;
 
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]

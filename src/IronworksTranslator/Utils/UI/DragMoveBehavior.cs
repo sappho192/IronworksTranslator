@@ -30,7 +30,11 @@ namespace IronworksTranslator.Utils.UI
 
         private void AssociatedObject_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (sender is not Window window) return;
+            if (!IsEnabled || e.ChangedButton != MouseButton.Left || sender is not Window window)
+            {
+                return;
+            }
+
             // In maximum window state case, window will return normal state and
             // continue moving follow cursor
             if (window.WindowState == WindowState.Maximized)
@@ -39,23 +43,28 @@ namespace IronworksTranslator.Utils.UI
 
                 // 3 or any where you want to set window location after
                 // return from maximum state
-                Application.Current.MainWindow.Top = 3;
+                window.Top = 3;
             }
 
             e.Handled = true;
 
-            if (!IsEnabled) return;
-            Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+            if (Mouse.LeftButton != MouseButtonState.Pressed)
             {
-                try
-                {
-                    window.DragMove();
-                }
-                catch (Exception ex)
-                {
-                    Log.Error(ex, "DragMoveBehavior");
-                }
-            }));
+                return;
+            }
+
+            try
+            {
+                window.DragMove();
+            }
+            catch (InvalidOperationException)
+            {
+                // Ignore transient DragMove races when the mouse button is released quickly.
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "DragMoveBehavior");
+            }
         }
     }
 }

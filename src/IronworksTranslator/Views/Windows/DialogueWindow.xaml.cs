@@ -18,7 +18,7 @@ namespace IronworksTranslator.Views.Windows
     /// <summary>
     /// DialogueWindow.xaml에 대한 상호 작용 논리
     /// </summary>
-    public partial class DialogueWindow : Window
+    public partial class DialogueWindow : Window, IDisposable
     {
         public DialogueWindowViewModel ViewModel { get; }
 
@@ -34,6 +34,7 @@ namespace IronworksTranslator.Views.Windows
         private readonly SemaphoreSlim _translationSemaphore = new(1, 1);
         private readonly List<DialogueSpan> _dialogueSpans = [];
         private TranslationText? _contextMenuTargetDialogue;
+        private int _disposed;
 
         private readonly record struct DialogueSpan(int StartOffset, int EndOffset, TranslationText Text);
 
@@ -68,21 +69,35 @@ namespace IronworksTranslator.Views.Windows
             _repositionEndTimer.Interval = TimeSpan.FromMilliseconds(3000);
             _repositionEndTimer.Tick += RepositionEndTimer_Tick;
 
-            IronworksSettings.Instance.ChatUiSettings.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName == nameof(ChatUISettings.ShowDialogueInChat))
-                {
-                    Dispatcher.Invoke(() =>
-                    {
-                        TranslationWindowVisibility.SetVisible(this,
-                            !IronworksSettings.Instance.ChatUiSettings.ShowDialogueInChat &&
-                            IronworksSettings.Instance.UiSettings.DialogueWindowVisible);
-                    });
-                }
-            };
+            IronworksSettings.Instance.ChatUiSettings.PropertyChanged += ChatUiSettings_PropertyChanged;
             _isUiInitialized = true;
             chatboxTimer = new Timer(RefreshDialogueTextBox, null, 0, period);
             Log.Debug($"New RefreshChatbox timer with period {period}ms");
+        }
+
+        private void ChatUiSettings_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || e.PropertyName != nameof(ChatUISettings.ShowDialogueInChat))
+            {
+                return;
+            }
+
+            if (Dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    return;
+                }
+
+                TranslationWindowVisibility.SetVisible(this,
+                    !IronworksSettings.Instance.ChatUiSettings.ShowDialogueInChat &&
+                    IronworksSettings.Instance.UiSettings.DialogueWindowVisible);
+            });
         }
 
         public void ChangeDialogueFontSize(int fontSize)
@@ -92,6 +107,11 @@ namespace IronworksTranslator.Views.Windows
 
         private void RefreshDialogueTextBox(object? state)
         {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
             // Skip if previous dialogue is still being processed
             // This ensures dialogues are displayed in the order they were received
             if (!_translationSemaphore.Wait(0))
@@ -99,60 +119,81 @@ namespace IronworksTranslator.Views.Windows
                 return; // Another translation is in progress, skip this cycle
             }
 
+            if (!ChatQueue.TryDequeueDialogue(out DialogueEntry? entry) || entry == null)
+            {
+                _translationSemaphore.Release();
+                return;
+            }
+
+            _ = Task.Run(() => ProcessDialogueAsync(entry));
+        }
+
+        private async Task ProcessDialogueAsync(DialogueEntry entry)
+        {
             try
             {
-                if (ChatQueue.TryDequeueDialogue(out DialogueEntry? entry))
+                if (Volatile.Read(ref _disposed) != 0)
                 {
-                    if (IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod == DialogueTranslationMethod.MemorySearch)
+                    return;
+                }
+
+                if (IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod == DialogueTranslationMethod.MemorySearch)
+                {
+                    var msg = FfxivTextSanitizer.SanitizeDialogueText(entry.Text);
+                    var speaker = FfxivTextSanitizer.SanitizeSpeaker(entry.Speaker);
+                    if (!msg.Equals(string.Empty))
                     {
-                        var msg = FfxivTextSanitizer.SanitizeDialogueText(entry.Text);
-                        var speaker = FfxivTextSanitizer.SanitizeSpeaker(entry.Speaker);
-                        if (!msg.Equals(string.Empty))
+                        var sourceLanguage =
+                            IronworksSettings.Instance.ChannelSettings.NpcDialog.MajorLanguage;
+                        var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
+                        var modelProfile = engine == TranslatorEngine.MiLMMT
+                            ? MiLMMTModelProfiles.GetEffectiveCurrent()
+                            : null;
+                        var targetLanguage =
+                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
+                        var glossaryService = App.GetService<MiLMMTGlossaryService>();
+                        var translated = await TranslateAsync(msg, sourceLanguage, engine, speaker).ConfigureAwait(false);
+                        var translatedSpeaker = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
+                            speaker,
+                            (speakerName, _) => TranslateAsync(speakerName, sourceLanguage, engine),
+                            CancellationToken.None,
+                            ex => Log.Warning(
+                                ex,
+                                "Failed to translate dialogue speaker; using the original speaker."),
+                            speakerName => glossaryService != null
+                                && glossaryService.TryResolveNpcName(
+                                    (TranslationLanguageCode)sourceLanguage,
+                                    targetLanguage,
+                                    speakerName,
+                                    out var officialName)
+                                    ? officialName
+                                    : null).ConfigureAwait(false);
+                        var displayText = DialogueTextFormatter.Format(
+                            translatedSpeaker,
+                            translated);
+
+                        var dialogueText = new TranslationText(
+                            msg,
+                            (TranslationLanguageCode)sourceLanguage,
+                            targetLanguage)
                         {
-                            var sourceLanguage =
-                                IronworksSettings.Instance.ChannelSettings.NpcDialog.MajorLanguage;
-                            var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
-                            var modelProfile = engine == TranslatorEngine.MiLMMT
-                                ? MiLMMTModelProfiles.GetEffectiveCurrent()
-                                : null;
-                            var targetLanguage =
-                                (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-                            var glossaryService = App.GetService<MiLMMTGlossaryService>();
-                            var translated = Translate(msg, sourceLanguage, engine, speaker);
-                            var translatedSpeaker = DialogueSpeakerTranslation.TranslateOrOriginal(
-                                speaker,
-                                speakerName => Translate(speakerName, sourceLanguage, engine),
-                                ex => Log.Warning(
-                                    ex,
-                                    "Failed to translate dialogue speaker; using the original speaker."),
-                                speakerName => glossaryService != null
-                                    && glossaryService.TryResolveNpcName(
-                                        (TranslationLanguageCode)sourceLanguage,
-                                        targetLanguage,
-                                        speakerName,
-                                        out var officialName)
-                                        ? officialName
-                                        : null);
-                            var displayText = DialogueTextFormatter.Format(
-                                translatedSpeaker,
-                                translated);
+                            TranslatedText = translated,
+                            Author = translatedSpeaker,
+                            OriginalSpeaker = speaker,
+                            TranslationKind = MiLMMTTranslationKind.Dialogue,
+                        };
+                        ChatWindowViewModel.PopulateTranslationMetadata(dialogueText, engine, modelProfile);
 
-                            var dialogueText = new TranslationText(
-                                msg,
-                                (TranslationLanguageCode)sourceLanguage,
-                                (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage)
+                        var dispatcher = Application.Current?.Dispatcher;
+                        if (dispatcher != null && !dispatcher.HasShutdownStarted && Volatile.Read(ref _disposed) == 0)
+                        {
+                            try
                             {
-                                TranslatedText = translated,
-                                Author = translatedSpeaker,
-                                OriginalSpeaker = speaker,
-                                TranslationKind = MiLMMTTranslationKind.Dialogue,
-                            };
-                            ChatWindowViewModel.PopulateTranslationMetadata(dialogueText, engine, modelProfile);
-
-                            Application.Current.Dispatcher.Invoke(() =>
+                                await dispatcher.InvokeAsync(() => AppendDialogueText(displayText, dialogueText));
+                            }
+                            catch (TaskCanceledException)
                             {
-                                AppendDialogueText(displayText, dialogueText);
-                            });
+                            }
                         }
                     }
                 }
@@ -165,6 +206,39 @@ namespace IronworksTranslator.Views.Windows
             {
                 // Always release the semaphore so next dialogue can be processed
                 _translationSemaphore.Release();
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            if (IronworksSettings.Instance?.ChatUiSettings != null)
+            {
+                IronworksSettings.Instance.ChatUiSettings.PropertyChanged -= ChatUiSettings_PropertyChanged;
+            }
+
+            chatboxTimer.Change(Timeout.Infinite, 0);
+            chatboxTimer.Dispose();
+
+            if (!Dispatcher.HasShutdownStarted)
+            {
+                if (Dispatcher.CheckAccess())
+                {
+                    _resizeEndTimer.Stop();
+                    _repositionEndTimer.Stop();
+                }
+                else
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        _resizeEndTimer.Stop();
+                        _repositionEndTimer.Stop();
+                    });
+                }
             }
         }
 
@@ -241,7 +315,14 @@ namespace IronworksTranslator.Views.Windows
                 return;
             }
 
-            await App.GetService<TranslationReportService>().ShowReportDialogAsync(_contextMenuTargetDialogue);
+            try
+            {
+                await App.GetService<TranslationReportService>().ShowReportDialogAsync(_contextMenuTargetDialogue);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to open translation report dialog from dialogue window.");
+            }
         }
 
         private void TrimDialogueTextBox()
@@ -282,46 +363,41 @@ namespace IronworksTranslator.Views.Windows
             }
         }
 
-        private string Translate(
+        private static async Task<string> TranslateAsync(
             string input,
             ClientLanguage channelLanguage,
             TranslatorEngine? translatorEngine = null,
             string? speakerName = null)
         {
-            Log.Information($"Translating {input}");
-            string result = string.Empty;
+            Log.Debug("Translating dialogue text (Length: {Length}).", input.Length);
             var switcher = translatorEngine ?? IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
-            switch (switcher)
+            var sourceLanguage = (TranslationLanguageCode)channelLanguage;
+            var targetLanguage = (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
+            var result = switcher switch
             {
-                case TranslatorEngine.Papago:
-                    result = App.GetService<PapagoTranslator>().Translate(
-                            input,
-                            (TranslationLanguageCode)channelLanguage,
-                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage
-                        );
-                    break;
-                case TranslatorEngine.DeepL_API:
-                    result = App.GetService<DeepLAPITranslator>().Translate(
-                            input,
-                            (TranslationLanguageCode)channelLanguage,
-                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage
-                        );
-                    break;
-                case TranslatorEngine.MiLMMT:
-                    result = App.GetService<MiLMMTTranslator>().Translate(
-                            input,
-                            (TranslationLanguageCode)channelLanguage,
-                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage,
-                            MiLMMTTranslationKind.Dialogue,
-                            speakerName
-                        );
-                    break;
-                default:
-                    Log.Warning("Unknown translator engine {TranslatorEngine}. Returning original input.", switcher);
-                    result = input;
-                    break;
+                TranslatorEngine.Papago => await App.GetService<PapagoTranslator>().TranslateAsync(
+                    input,
+                    sourceLanguage,
+                    targetLanguage).ConfigureAwait(false),
+                TranslatorEngine.DeepL_API => await App.GetService<DeepLAPITranslator>().TranslateAsync(
+                    input,
+                    sourceLanguage,
+                    targetLanguage).ConfigureAwait(false),
+                TranslatorEngine.MiLMMT => await App.GetService<MiLMMTTranslator>().TranslateAsync(
+                    input,
+                    sourceLanguage,
+                    targetLanguage,
+                    MiLMMTTranslationKind.Dialogue,
+                    CancellationToken.None,
+                    speakerName).ConfigureAwait(false),
+                _ => input,
+            };
+
+            if (!Enum.IsDefined(switcher))
+            {
+                Log.Warning("Unknown translator engine {TranslatorEngine}. Returning original input.", switcher);
             }
-            Log.Information($"Translated {input}");
+
             return result;
         }
 
@@ -381,15 +457,7 @@ namespace IronworksTranslator.Views.Windows
             double windowTop = IronworksSettings.Instance.UiSettings.DialogueWindowTop;
             double windowLeft = IronworksSettings.Instance.UiSettings.DialogueWindowLeft;
             string? deviceName = IronworksSettings.Instance.UiSettings.DialogueWindowScreen;
-            if (windowTop != 0 && windowLeft != 0)
-            {
-                var mainScreen = Screen.AllScreens.Where(screen => screen.DeviceName.Equals(deviceName)).FirstOrDefault();
-                mainScreen ??= Screen.PrimaryScreen;
-
-                WindowHelper.SetWindowPosition(mainWindow, WpfScreenHelper.Enum.WindowPositions.Center, mainScreen);
-                mainWindow.Left = windowLeft;
-                mainWindow.Top = windowTop;
-            }
+            WindowChecker.RestoreWindowPosition(mainWindow, windowTop, windowLeft, deviceName);
         }
 #pragma warning restore CS8602
     }

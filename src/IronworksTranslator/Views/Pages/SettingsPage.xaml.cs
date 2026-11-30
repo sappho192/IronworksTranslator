@@ -7,6 +7,7 @@ using IronworksTranslator.Models.Enums;
 using IronworksTranslator.ViewModels.Pages;
 using IronworksTranslator.ViewModels.Windows;
 using IronworksTranslator.Views.Windows;
+using Serilog;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Controls;
@@ -313,10 +314,9 @@ namespace IronworksTranslator.Views.Pages
 
         private void tbNewDeeplApiKey_TextChanged(object sender, TextChangedEventArgs e)
         {
-            var tbName = sender as System.Windows.Controls.TextBox;
-            if (tbName != null && tbName.Text != string.Empty)
+            if (sender is System.Windows.Controls.TextBox tbName)
             {
-                ViewModel.NewDeepLApiKey = tbName.Text;
+                ViewModel.NewDeepLApiKey = tbName.Text ?? string.Empty;
             }
         }
 
@@ -331,11 +331,26 @@ namespace IronworksTranslator.Views.Pages
 
             if (selectedItem == Models.Enums.TranslatorEngine.DeepL_API)
             {
-                if (IronworksSettings.Instance.TranslatorSettings.DeeplApiKeys.Count == 0)
+                var hasDeepLKey = IronworksSettings.Instance.TranslatorSettings.DeeplApiKeys?
+                    .Any(key => !string.IsNullOrWhiteSpace(key)) == true;
+                if (!hasDeepLKey)
                 {
                     System.Windows.MessageBox.Show(Localizer.GetString("settings.translator.engine.deepl_api.not_exists"));
-                    comboBox.SelectedItem = (Models.Enums.TranslatorEngine)0;
-                    comboBox.SelectedIndex = 0;
+                    var fallbackEngine = _lastAcceptedTranslatorEngine == Models.Enums.TranslatorEngine.DeepL_API
+                        ? Models.Enums.TranslatorEngine.Papago
+                        : _lastAcceptedTranslatorEngine;
+                    _isChangingTranslatorSelection = true;
+                    try
+                    {
+                        ViewModel.TranslatorEngine = fallbackEngine;
+                        ViewModel.TranslatorEngineIndex = (int)fallbackEngine;
+                        comboBox.SelectedIndex = (int)fallbackEngine;
+                    }
+                    finally
+                    {
+                        _isChangingTranslatorSelection = false;
+                    }
+                    UpdateTranslatorTooltip(fallbackEngine);
                 }
                 else
                 {
@@ -418,7 +433,14 @@ namespace IronworksTranslator.Views.Pages
 
         private async void DeleteSelectedMiLMMTModel_Click(object sender, RoutedEventArgs e)
         {
-            await DeleteMiLMMTModelAsync(ViewModel.SelectedMiLMMTProfile);
+            try
+            {
+                await DeleteMiLMMTModelAsync(ViewModel.SelectedMiLMMTProfile);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to delete selected MiLMMT model.");
+            }
         }
 
         private void SelectMiLMMTModel_Click(object sender, RoutedEventArgs e)
@@ -441,7 +463,14 @@ namespace IronworksTranslator.Views.Pages
         {
             if ((sender as System.Windows.Controls.Button)?.Tag is MiLMMTModelStorageItem item)
             {
-                await DeleteMiLMMTModelAsync(item.Profile);
+                try
+                {
+                    await DeleteMiLMMTModelAsync(item.Profile);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Failed to delete MiLMMT model {Profile}.", item.Profile.FileName);
+                }
             }
         }
 
