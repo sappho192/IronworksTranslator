@@ -46,7 +46,8 @@ namespace IronworksTranslator
             .ConfigureServices((context, services) =>
             {
                 services.AddHostedService<ApplicationHostService>();
-                services.AddHostedService<ChatLookupService>();
+                services.AddSingleton<ChatLookupService>();
+                services.AddHostedService(sp => sp.GetRequiredService<ChatLookupService>());
                 services.AddHostedService<MinimizationLookupService>();
 
                 // Add i18n
@@ -97,6 +98,7 @@ namespace IronworksTranslator
 
                 // Translator stuff
                 services.AddSingleton<BiggsWorker>();
+                services.AddSingleton<ModelDownloadService>();
                 services.AddSingleton<MiLMMTGlossaryService>();
                 services.AddSingleton<PapagoTranslator>();
                 services.AddSingleton<DeepLAPITranslator>();
@@ -108,6 +110,9 @@ namespace IronworksTranslator
 
         private static int _hostStopStarted;
         private static int _shutdownRequested;
+        private static int _isShowingUnhandledExceptionDialog;
+
+        internal static bool IsShutdownRequested => Volatile.Read(ref _shutdownRequested) != 0;
 
         [STAThread]
         private static void Main(string[] args)
@@ -144,7 +149,12 @@ namespace IronworksTranslator
                 InitLogger();
                 SetupUnhandledExceptionHandlers();
 
-                _host.Value.Start();
+                await _host.Value.StartAsync();
+                if (IsShutdownRequested)
+                {
+                    return;
+                }
+
                 // Eagerly create the fallback service so it observes translator failures from the first request.
                 _ = GetService<TranslatorFallbackService>();
                 var chatWindow = GetService<ChatWindow>();
@@ -158,7 +168,7 @@ namespace IronworksTranslator
                 await StartupFailureHandler.HandleAsync(
                     ShowStartupFailureMessage,
                     () => StopHostOnceAsync("Application startup failure"),
-                    exitCode => Current.Shutdown(exitCode),
+                    exitCode => Current?.Shutdown(exitCode),
                     (secondaryException, stage) =>
                         Log.Error(
                             secondaryException,
@@ -203,16 +213,34 @@ namespace IronworksTranslator
 
         private static void BootWatchDog()
         {
-            var pid = Environment.ProcessId;
-            var info = new ProcessStartInfo
+            var watchDogPath = Path.Combine(AppContext.BaseDirectory, "WatchDogMain.exe");
+            if (!File.Exists(watchDogPath))
             {
-                FileName = "WatchDogMain.exe",
-                Arguments = $"{pid}",
-                WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            _ = Process.Start(info);
+                Log.Warning("WatchDog executable not found at {WatchDogPath}; continuing without WatchDog.", watchDogPath);
+                return;
+            }
+
+            try
+            {
+                var pid = Environment.ProcessId;
+                var info = new ProcessStartInfo
+                {
+                    FileName = watchDogPath,
+                    Arguments = $"{pid}",
+                    WorkingDirectory = AppContext.BaseDirectory,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var process = Process.Start(info);
+                if (process == null)
+                {
+                    Log.Warning("Failed to start WatchDog process from {WatchDogPath}.", watchDogPath);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed to launch WatchDog process; continuing without WatchDog.");
+            }
         }
 
         private void SetupUnhandledExceptionHandlers()
@@ -250,18 +278,33 @@ namespace IronworksTranslator
             string unhandledExceptionType,
             bool isTerminating = false)
         {
-            var messageBoxTitle = Localizer.GetString("app.exception.title"); 
-            var messageBoxMessage = Localizer.GetString("app.exception.description");
+            Log.Error(e, "Unhandled exception from {UnhandledExceptionType}", unhandledExceptionType);
+
+            var messageBoxTitle = GetLocalizedStringOrFallback("app.exception.title", "Error");
+            var messageBoxMessage = GetLocalizedStringOrFallback(
+                "app.exception.description",
+                "An unexpected error occurred.");
             var messageBoxButtons = MessageBoxButton.OK;
 
-            Log.Error(e, unhandledExceptionType);
-
-            var t = new Thread(() =>
+            if (Interlocked.CompareExchange(ref _isShowingUnhandledExceptionDialog, 1, 0) == 0)
             {
-                MessageBox.Show(messageBoxMessage, messageBoxTitle, messageBoxButtons);
-            });
-            t.SetApartmentState(ApartmentState.STA);
-            t.Start();
+                var t = new Thread(() =>
+                {
+                    try
+                    {
+                        MessageBox.Show(messageBoxMessage, messageBoxTitle, messageBoxButtons);
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _isShowingUnhandledExceptionDialog, 0);
+                    }
+                })
+                {
+                    IsBackground = !isTerminating
+                };
+                t.SetApartmentState(ApartmentState.STA);
+                t.Start();
+            }
 
             if (isTerminating)
             {
@@ -272,13 +315,20 @@ namespace IronworksTranslator
         /// <summary>
         /// Occurs when the application is closing.
         /// </summary>
-        private async void OnExit(object sender, ExitEventArgs e)
+        private void OnExit(object sender, ExitEventArgs e)
         {
             Log.Information(
                 "OnExit: IronworksTranslator is closing. ExitCode: {ExitCode}",
                 e.ApplicationExitCode);
 
-            await StopHostOnceAsync("Application.OnExit");
+            try
+            {
+                Task.Run(() => StopHostOnceAsync("Application.OnExit")).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "OnExit: Unexpected failure while stopping host.");
+            }
 
             Log.Information("OnExit: IronworksTranslator closed.");
             Log.CloseAndFlush();
@@ -305,14 +355,20 @@ namespace IronworksTranslator
                 Path.GetFileName(filePath),
                 lineNumber);
 
-            var dispatcher = Current.Dispatcher;
+            var app = Current;
+            var dispatcher = app?.Dispatcher;
+            if (app == null || dispatcher == null || dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
             if (dispatcher.CheckAccess())
             {
-                Current.Shutdown();
+                app.Shutdown();
             }
             else
             {
-                dispatcher.BeginInvoke(new Action(Current.Shutdown));
+                dispatcher.BeginInvoke(new Action(app.Shutdown));
             }
         }
 

@@ -113,11 +113,15 @@ namespace IronworksTranslator.Services
                 cancellationToken);
 
             Log.Information(
-                "Update downloaded. Applying version {Version} and restarting.",
+                "Update downloaded. Scheduling apply for version {Version} on exit and restarting.",
                 updateInfo.TargetFullRelease.Version);
 
-            Log.CloseAndFlush();
-            updateManager.ApplyUpdatesAndRestart(updateInfo.TargetFullRelease, Array.Empty<string>());
+            updateManager.WaitExitThenApplyUpdates(
+                updateInfo.TargetFullRelease,
+                silent: false,
+                restart: true,
+                restartArgs: Array.Empty<string>());
+            App.RequestShutdown();
         }
 
         private static async Task<bool> AskToUpdateAsync(UpdateManager updateManager, UpdateInfo updateInfo)

@@ -34,6 +34,17 @@ namespace IronworksTranslator.Utils
             return new SystemResourceSnapshot(totalRam, usedRam, totalVram, usedVram, vramAdapterName);
         }
 
+        public static string? GetPrimaryGpuAdapterName()
+        {
+            var primaryGpu = GetPrimaryGpuAdapter();
+            if (!string.IsNullOrWhiteSpace(primaryGpu?.Name))
+            {
+                return primaryGpu.Name;
+            }
+
+            return GetWmiGpuFallback().AdapterName;
+        }
+
         private static (ulong TotalBytes, ulong UsedBytes) GetRamUsage()
         {
             var status = new MemoryStatusEx();
@@ -48,12 +59,20 @@ namespace IronworksTranslator.Utils
         private static (ulong? TotalBytes, ulong? UsedBytes, string? AdapterName) GetVramUsage()
         {
             var primaryGpu = GetPrimaryGpuAdapter();
-            var totalBytes = primaryGpu?.DedicatedVideoMemoryBytes
-                ?? GetVramTotalBytesFromWmi();
+            ulong? totalBytes;
+            string? adapterName;
+            if (primaryGpu != null)
+            {
+                totalBytes = primaryGpu.DedicatedVideoMemoryBytes;
+                adapterName = primaryGpu.Name;
+            }
+            else
+            {
+                (totalBytes, adapterName) = GetWmiGpuFallback();
+            }
+
             var usedBytes = GetDedicatedVramUsageFromPerformanceCounters(primaryGpu?.PerformanceCounterLuid)
                 ?? GetDedicatedVramUsageFromWmi();
-            var adapterName = primaryGpu?.Name
-                ?? GetVramAdapterNameFromWmi();
 
             return (totalBytes, usedBytes, adapterName);
         }
@@ -106,33 +125,7 @@ namespace IronworksTranslator.Utils
             }
         }
 
-        private static ulong? GetVramTotalBytesFromWmi()
-        {
-            try
-            {
-                ulong total = 0;
-                using (var searcher = new ManagementObjectSearcher("SELECT AdapterRAM FROM Win32_VideoController"))
-                using (var results = searcher.Get())
-                {
-                    foreach (ManagementObject result in results)
-                    {
-                        if (result["AdapterRAM"] is uint adapterRam)
-                        {
-                            total += adapterRam;
-                        }
-                    }
-                }
-
-                return total == 0 ? null : total;
-            }
-            catch (Exception ex)
-            {
-                Log.Debug(ex, "Failed to query total VRAM.");
-                return null;
-            }
-        }
-
-        private static string? GetVramAdapterNameFromWmi()
+        private static (ulong? TotalBytes, string? AdapterName) GetWmiGpuFallback()
         {
             try
             {
@@ -143,28 +136,32 @@ namespace IronworksTranslator.Utils
                 {
                     foreach (ManagementObject result in results)
                     {
-                        if (result["Name"] is not string name)
+                        using (result)
                         {
-                            continue;
-                        }
+                            var name = result["Name"] as string;
+                            var adapterRam = result["AdapterRAM"] is uint ram ? ram : 0UL;
+                            if (adapterName == null || adapterRam > largestAdapterRam)
+                            {
+                                if (!string.IsNullOrWhiteSpace(name))
+                                {
+                                    adapterName = name;
+                                }
 
-                        var adapterRam = result["AdapterRAM"] is uint ram
-                            ? ram
-                            : 0;
-                        if (adapterName == null || adapterRam > largestAdapterRam)
-                        {
-                            adapterName = name;
-                            largestAdapterRam = adapterRam;
+                                if (adapterRam > largestAdapterRam)
+                                {
+                                    largestAdapterRam = adapterRam;
+                                }
+                            }
                         }
                     }
                 }
 
-                return adapterName;
+                return (largestAdapterRam == 0 ? null : largestAdapterRam, adapterName);
             }
             catch (Exception ex)
             {
-                Log.Debug(ex, "Failed to query VRAM adapter name.");
-                return null;
+                Log.Debug(ex, "Failed to query VRAM fallback information from WMI.");
+                return (null, null);
             }
         }
 
@@ -173,6 +170,7 @@ namespace IronworksTranslator.Utils
             try
             {
                 ulong total = 0;
+                var matchedAny = false;
                 var category = new PerformanceCounterCategory("GPU Adapter Memory");
                 foreach (var instanceName in category.GetInstanceNames())
                 {
@@ -187,6 +185,7 @@ namespace IronworksTranslator.Utils
                         "Dedicated Usage",
                         instanceName,
                         readOnly: true);
+                    matchedAny = true;
                     var value = counter.NextValue();
                     if (value > 0)
                     {
@@ -194,7 +193,7 @@ namespace IronworksTranslator.Utils
                     }
                 }
 
-                return total;
+                return matchedAny ? total : null;
             }
             catch (Exception ex)
             {
@@ -208,19 +207,24 @@ namespace IronworksTranslator.Utils
             try
             {
                 ulong total = 0;
+                var matchedAny = false;
                 using (var searcher = new ManagementObjectSearcher("SELECT DedicatedUsage FROM Win32_PerfFormattedData_GPUPerformanceCounters_GPUMemory"))
                 using (var results = searcher.Get())
                 {
                     foreach (ManagementObject result in results)
                     {
-                        if (result["DedicatedUsage"] != null)
+                        using (result)
                         {
-                            total += Convert.ToUInt64(result["DedicatedUsage"]);
+                            if (result["DedicatedUsage"] != null)
+                            {
+                                matchedAny = true;
+                                total += Convert.ToUInt64(result["DedicatedUsage"]);
+                            }
                         }
                     }
                 }
 
-                return total;
+                return matchedAny ? total : null;
             }
             catch (Exception ex)
             {

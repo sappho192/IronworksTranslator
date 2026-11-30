@@ -20,6 +20,7 @@ namespace IronworksTranslator.Services
         private readonly BiggsWorker _biggsWorker;
         private readonly PapagoTranslator _papagoTranslator;
         private readonly DeepLAPITranslator _deepLTranslator;
+        private int _isDialogOpen;
 
         public TranslationReportService(
             IContentDialogService contentDialogService,
@@ -42,56 +43,68 @@ namespace IronworksTranslator.Services
                 return;
             }
 
-            var mainWindow = App.GetServices<INavigationWindow>().OfType<MainWindow>().Single();
-            if (mainWindow.WindowState == WindowState.Minimized || mainWindow.Visibility != Visibility.Visible)
+            if (Interlocked.CompareExchange(ref _isDialogOpen, 1, 0) != 0)
             {
-                mainWindow.WindowState = WindowState.Normal;
-                mainWindow.Show();
+                return;
             }
 
-            mainWindow.Activate();
-
-            var isDeepLAvailable = IronworksSettings.Instance?.TranslatorSettings?.DeeplApiKeys?
-                .Any(key => !string.IsNullOrWhiteSpace(key)) == true;
-
-            var viewModel = new TranslationReportViewModel(
-                translationText,
-                TranslateDraftAsync,
-                isDeepLAvailable);
-
-            while (true)
+            try
             {
-                var content = new TranslationReportDialogContent(viewModel);
-                var dialogResult = await _contentDialogService.ShowSimpleDialogAsync(
-                    new SimpleContentDialogCreateOptions
+                var mainWindow = App.GetServices<INavigationWindow>().OfType<MainWindow>().Single();
+                if (mainWindow.WindowState == WindowState.Minimized || mainWindow.Visibility != Visibility.Visible)
+                {
+                    mainWindow.WindowState = WindowState.Normal;
+                    mainWindow.Show();
+                }
+
+                mainWindow.Activate();
+
+                var isDeepLAvailable = IronworksSettings.Instance?.TranslatorSettings?.DeeplApiKeys?
+                    .Any(key => !string.IsNullOrWhiteSpace(key)) == true;
+
+                var viewModel = new TranslationReportViewModel(
+                    translationText,
+                    TranslateDraftAsync,
+                    isDeepLAvailable);
+
+                while (true)
+                {
+                    var content = new TranslationReportDialogContent(viewModel);
+                    var dialogResult = await _contentDialogService.ShowSimpleDialogAsync(
+                        new SimpleContentDialogCreateOptions
+                        {
+                            Title = Localizer.GetString("chat.report"),
+                            Content = content,
+                            PrimaryButtonText = Localizer.GetString("chat.report.primary"),
+                            CloseButtonText = Localizer.GetString("cancel"),
+                        },
+                        cancellationToken);
+
+                    if (dialogResult != ContentDialogResult.Primary)
                     {
-                        Title = Localizer.GetString("chat.report"),
-                        Content = content,
-                        PrimaryButtonText = Localizer.GetString("chat.report.primary"),
-                        CloseButtonText = Localizer.GetString("cancel"),
-                    },
-                    cancellationToken);
+                        return;
+                    }
 
-                if (dialogResult != ContentDialogResult.Primary)
-                {
-                    return;
+                    if (!viewModel.CanSubmit)
+                    {
+                        viewModel.DraftStatusMessage = Localizer.GetString("chat.report.empty_change");
+                        continue;
+                    }
+
+                    var payload = viewModel.BuildRequest(BuildInfo.ReleaseVersion);
+                    var result = await _biggsWorker.SubmitReportAsync(payload, cancellationToken);
+                    if (result.IsSuccess)
+                    {
+                        MessageBox.Show(Localizer.GetString("chat.report.send.success"));
+                        return;
+                    }
+
+                    viewModel.DraftStatusMessage = Localizer.GetString("chat.report.send.fail");
                 }
-
-                if (!viewModel.CanSubmit)
-                {
-                    viewModel.DraftStatusMessage = Localizer.GetString("chat.report.empty_change");
-                    continue;
-                }
-
-                var payload = viewModel.BuildRequest(BuildInfo.ReleaseVersion);
-                var result = await _biggsWorker.SubmitReportAsync(payload, cancellationToken);
-                if (result.IsSuccess)
-                {
-                    MessageBox.Show(Localizer.GetString("chat.report.send.success"));
-                    return;
-                }
-
-                viewModel.DraftStatusMessage = Localizer.GetString("chat.report.send.fail");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isDialogOpen, 0);
             }
         }
 

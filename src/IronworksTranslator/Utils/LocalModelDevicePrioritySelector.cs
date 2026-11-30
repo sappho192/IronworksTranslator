@@ -9,7 +9,7 @@ namespace IronworksTranslator.Utils
         {
             try
             {
-                return GetRecommendedPriority(SystemResourceMonitor.GetSnapshot().VramAdapterName)
+                return GetRecommendedPriority(SystemResourceMonitor.GetPrimaryGpuAdapterName())
                     ?? LocalModelDevicePriority.Cuda;
             }
             catch (Exception ex)

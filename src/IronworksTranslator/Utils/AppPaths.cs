@@ -167,12 +167,33 @@ namespace IronworksTranslator.Utils
                 return;
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-            File.Copy(sourcePath, destinationPath);
-            Log.Information(
-                "Migrated legacy user file from {SourcePath} to {DestinationPath}",
-                sourcePath,
-                destinationPath);
+            string? tempPath = null;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+                tempPath = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
+                File.Copy(sourcePath, tempPath, overwrite: true);
+                File.Move(tempPath, destinationPath, overwrite: false);
+                Log.Information(
+                    "Migrated legacy user file from {SourcePath} to {DestinationPath}",
+                    sourcePath,
+                    destinationPath);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(
+                    ex,
+                    "Failed to migrate legacy user file from {SourcePath} to {DestinationPath}.",
+                    sourcePath,
+                    destinationPath);
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
+                {
+                    try { File.Delete(tempPath); } catch { }
+                }
+            }
         }
 
         private static void MigrateLegacyDirectory(string sourcePath, string destinationPath)
@@ -182,11 +203,22 @@ namespace IronworksTranslator.Utils
                 return;
             }
 
-            CopyDirectory(sourcePath, destinationPath);
-            Log.Information(
-                "Migrated legacy user directory from {SourcePath} to {DestinationPath}",
-                sourcePath,
-                destinationPath);
+            try
+            {
+                CopyDirectory(sourcePath, destinationPath);
+                Log.Information(
+                    "Migrated legacy user directory from {SourcePath} to {DestinationPath}",
+                    sourcePath,
+                    destinationPath);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(
+                    ex,
+                    "Failed to migrate legacy user directory from {SourcePath} to {DestinationPath}.",
+                    sourcePath,
+                    destinationPath);
+            }
         }
 
         private static bool DirectoryHasFiles(string path)
@@ -209,8 +241,25 @@ namespace IronworksTranslator.Utils
             {
                 var relativePath = Path.GetRelativePath(sourcePath, filePath);
                 var destinationFilePath = Path.Combine(destinationPath, relativePath);
+                if (File.Exists(destinationFilePath))
+                {
+                    continue;
+                }
+
                 Directory.CreateDirectory(Path.GetDirectoryName(destinationFilePath)!);
-                File.Copy(filePath, destinationFilePath, overwrite: false);
+                var tempFilePath = $"{destinationFilePath}.{Guid.NewGuid():N}.tmp";
+                try
+                {
+                    File.Copy(filePath, tempFilePath, overwrite: true);
+                    File.Move(tempFilePath, destinationFilePath, overwrite: false);
+                }
+                finally
+                {
+                    if (File.Exists(tempFilePath))
+                    {
+                        try { File.Delete(tempFilePath); } catch { }
+                    }
+                }
             }
         }
     }

@@ -61,11 +61,14 @@ namespace IronworksTranslator.Services
                     return;
                 }
 
+                var validDeepLKeyCount = translatorSettings.DeeplApiKeys?
+                    .Count(key => !string.IsNullOrWhiteSpace(key)) ?? 0;
+
                 decision = TranslatorFallbackPolicy.Decide(
                     engine,
                     translatorSettings.TranslatorEngine,
                     failureTracker.IsUnavailable,
-                    translatorSettings.DeeplApiKeys?.Count ?? 0,
+                    validDeepLKeyCount,
                     MiLMMTModelProfiles.GetCurrent(),
                     HasExpectedFileSize);
                 if (decision.Kind == TranslatorFallbackActionKind.None)
@@ -92,6 +95,16 @@ namespace IronworksTranslator.Services
             var succeeded = false;
             try
             {
+                // Re-verify active engine on the UI thread to avoid overriding a manual engine switch.
+                if (IronworksSettings.Instance?.TranslatorSettings?.TranslatorEngine != failedEngine)
+                {
+                    Log.Information(
+                        "Skipping automatic translator fallback because active engine is no longer {FailedEngine}.",
+                        failedEngine);
+                    succeeded = true;
+                    return;
+                }
+
                 succeeded = decision.Kind switch
                 {
                     TranslatorFallbackActionKind.SwitchCloudEngine => SwitchEngine(failedEngine, decision.Engine!.Value, null),
@@ -101,6 +114,11 @@ namespace IronworksTranslator.Services
                     TranslatorFallbackActionKind.DownloadLocalModel => PrepareModelAndSwitch(failedEngine, decision.Profile!),
                     _ => false,
                 };
+
+                if (succeeded)
+                {
+                    failureTracker.RecordSuccess(failedEngine);
+                }
             }
             catch (Exception ex)
             {
@@ -162,7 +180,19 @@ namespace IronworksTranslator.Services
             TranslatorEngine targetEngine,
             MiLMMTModelProfile? profile)
         {
-            App.GetService<SettingsViewModel>().ApplyTranslatorFallback(targetEngine, profile);
+            if (IronworksSettings.Instance?.TranslatorSettings?.TranslatorEngine != failedEngine)
+            {
+                return true;
+            }
+
+            var settingsViewModel = App.GetService<SettingsViewModel>();
+            if (settingsViewModel == null)
+            {
+                Log.Warning("Unable to resolve SettingsViewModel during automatic translator fallback.");
+                return false;
+            }
+
+            settingsViewModel.ApplyTranslatorFallback(targetEngine, profile);
             Log.Warning(
                 "Translator engine switched from {FailedEngine} to {TargetEngine} by automatic fallback. Model: {Profile}",
                 failedEngine,

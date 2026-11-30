@@ -13,9 +13,19 @@ namespace IronworksTranslator.Launcher
         [STAThread]
         private static int Main(string[] args)
         {
-            VelopackApp.Build()
-                .SetArgs(args)
-                .Run();
+            try
+            {
+                VelopackApp.Build()
+                    .SetArgs(args)
+                    .Run();
+            }
+            catch (Exception ex)
+            {
+                ShowError(
+                    "IronworksTranslator failed while handling launcher startup.",
+                    ex.Message);
+                return 1;
+            }
 
             var mainExePath = Path.Combine(AppContext.BaseDirectory, MainExeName);
             if (!File.Exists(mainExePath))
@@ -28,7 +38,7 @@ namespace IronworksTranslator.Launcher
 
             try
             {
-                Process.Start(new ProcessStartInfo
+                using var process = Process.Start(new ProcessStartInfo
                 {
                     FileName = mainExePath,
                     WorkingDirectory = AppContext.BaseDirectory,
