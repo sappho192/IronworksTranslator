@@ -46,6 +46,7 @@ public class BoundedTranslationCacheTests
         Assert.Equal(2048, profile.ContextSize);
         Assert.Equal(512, profile.BatchSize);
         Assert.Equal(128, profile.UBatchSize);
+        Assert.False(profile.SwaFull);
         Assert.Equal(64, profile.GetMaxTokens(MiLMMTTranslationKind.Chat));
         Assert.Equal(256, profile.GetMaxTokens(MiLMMTTranslationKind.Dialogue));
         Assert.Equal(512, profile.GetMaxTokens(MiLMMTTranslationKind.Manual));

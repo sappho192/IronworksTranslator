@@ -18,6 +18,19 @@ namespace IronworksTranslator.Utils.Translator
         private const int TimeoutSeconds = 30;
         private const int TranslationCacheCapacity = 256;
 
+        internal const float DefaultTemperature = 0.0f;
+        internal const int DefaultTopK = 1;
+        internal const float DefaultTopP = 1.0f;
+        internal const float DefaultMinP = 0.0f;
+        // Keep RepeatPenalty neutral (1.0) so prompt tokens like numbers/punctuation
+        // are not distorted, while FrequencyPenalty over a short window terminates
+        // greedy single-token repetition loops on short exclamations.
+        internal const float DefaultRepeatPenalty = 1.0f;
+        internal const float DefaultFrequencyPenalty = 0.30f;
+        internal const float DefaultPresencePenalty = 0.0f;
+        internal const int DefaultPenaltyCount = 16;
+        internal const uint DefaultSeed = 1;
+
         private static readonly string[] StopTokens = ["<end_of_turn>", "<eos>", "</s>"];
         private static readonly object NativeConfigLock = new();
         private static readonly MiLMMTNativeBackendSession NativeBackendSession = new();
@@ -39,7 +52,7 @@ namespace IronworksTranslator.Utils.Translator
             TranslationCacheCapacity,
             TimeSpan.FromMinutes(5));
         private LLamaWeights? weights;
-        private StatelessExecutor? executor;
+        private MiLMMTInferenceSession? session;
         private string? loadedModelPath;
         private LocalModelDevicePriority? loadedDevicePriority;
         private MiLMMTInferenceProfile? loadedInferenceProfile;
@@ -267,17 +280,14 @@ namespace IronworksTranslator.Utils.Translator
                 }
 
                 var prompt = RenderPrompt(sourceLanguage, targetLanguage, input, matchedTerms, styleHint);
-                var inferenceParams = CreateInferenceParams(maxTokens);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(effectiveToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds));
-                var generated = new List<string>();
+                var activeSession = session!;
+                var rawOutput = await Task.Run(
+                    () => activeSession.Infer(prompt, maxTokens, timeout.Token),
+                    timeout.Token).ConfigureAwait(false);
 
-                await foreach (var chunk in executor!.InferAsync(prompt, inferenceParams, timeout.Token).ConfigureAwait(false))
-                {
-                    generated.Add(chunk);
-                }
-
-                var output = StripStops(string.Concat(generated)).Trim();
+                var output = StripStops(rawOutput).Trim();
                 if (string.IsNullOrWhiteSpace(output))
                 {
                     return input;
@@ -324,7 +334,7 @@ namespace IronworksTranslator.Utils.Translator
             MiLMMTInferenceProfile inferenceProfile)
         {
             var effectiveDevicePriority = ConfigureNativeLibrary(GetDevicePriority());
-            if (executor != null
+            if (session != null
                 && loadedModelPath == modelProfile.FilePath
                 && loadedDevicePriority == effectiveDevicePriority
                 && loadedInferenceProfile == inferenceProfile)
@@ -337,28 +347,20 @@ namespace IronworksTranslator.Utils.Translator
                 UnloadModel();
                 var useGpu = effectiveDevicePriority is LocalModelDevicePriority.Cuda
                     or LocalModelDevicePriority.Vulkan;
-                var modelParams = new ModelParams(modelProfile.FilePath)
-                {
-                    ContextSize = checked((uint)inferenceProfile.ContextSize),
-                    GpuLayerCount = useGpu ? inferenceProfile.GpuLayerCount : 0,
-                    BatchSize = checked((uint)inferenceProfile.BatchSize),
-                    UBatchSize = checked((uint)inferenceProfile.UBatchSize),
-                };
+                var modelParams = CreateModelParams(modelProfile.FilePath, inferenceProfile, useGpu);
 
                 weights = LLamaWeights.LoadFromFile(modelParams);
-                executor = new StatelessExecutor(weights, modelParams)
-                {
-                    ApplyTemplate = false,
-                };
+                session = new MiLMMTInferenceSession(weights, modelParams, StopTokens);
 
                 loadedModelPath = modelProfile.FilePath;
                 loadedDevicePriority = effectiveDevicePriority;
                 loadedInferenceProfile = inferenceProfile;
                 Log.Information(
-                    "MiLMMT model loaded from {ModelPath}. DevicePriority: {DevicePriority}. InferenceProfile: {InferenceProfile}",
+                    "MiLMMT model loaded from {ModelPath}. DevicePriority: {DevicePriority}. InferenceProfile: {InferenceProfile} (SwaFull={SwaFull})",
                     modelProfile.FilePath,
                     effectiveDevicePriority,
-                    inferenceProfile.Name);
+                    inferenceProfile.Name,
+                    inferenceProfile.SwaFull);
                 return true;
             }
             catch (Exception ex)
@@ -367,6 +369,21 @@ namespace IronworksTranslator.Utils.Translator
                 UnloadModel();
                 return false;
             }
+        }
+
+        internal static ModelParams CreateModelParams(
+            string modelPath,
+            MiLMMTInferenceProfile inferenceProfile,
+            bool useGpu)
+        {
+            return new ModelParams(modelPath)
+            {
+                ContextSize = checked((uint)inferenceProfile.ContextSize),
+                GpuLayerCount = useGpu ? inferenceProfile.GpuLayerCount : 0,
+                BatchSize = checked((uint)inferenceProfile.BatchSize),
+                UBatchSize = checked((uint)inferenceProfile.UBatchSize),
+                SwaFull = inferenceProfile.SwaFull,
+            };
         }
 
         private static LocalModelDevicePriority ConfigureNativeLibrary(LocalModelDevicePriority devicePriority)
@@ -447,18 +464,15 @@ namespace IronworksTranslator.Utils.Translator
                 AntiPrompts = StopTokens,
                 SamplingPipeline = new DefaultSamplingPipeline
                 {
-                    Temperature = 0.0f,
-                    TopK = 1,
-                    TopP = 1.0f,
-                    MinP = 0.0f,
-                    // Keep RepeatPenalty neutral (1.0) so prompt tokens like numbers/punctuation
-                    // are not distorted, while FrequencyPenalty over a short window terminates
-                    // greedy single-token repetition loops on short exclamations.
-                    RepeatPenalty = 1.0f,
-                    FrequencyPenalty = 0.30f,
-                    PresencePenalty = 0.0f,
-                    PenaltyCount = 16,
-                    Seed = 1,
+                    Temperature = DefaultTemperature,
+                    TopK = DefaultTopK,
+                    TopP = DefaultTopP,
+                    MinP = DefaultMinP,
+                    RepeatPenalty = DefaultRepeatPenalty,
+                    FrequencyPenalty = DefaultFrequencyPenalty,
+                    PresencePenalty = DefaultPresencePenalty,
+                    PenaltyCount = DefaultPenaltyCount,
+                    Seed = DefaultSeed,
                 },
             };
         }
@@ -723,9 +737,10 @@ namespace IronworksTranslator.Utils.Translator
 
         private void UnloadModel()
         {
+            session?.Dispose();
+            session = null;
             weights?.Dispose();
             weights = null;
-            executor = null;
             loadedModelPath = null;
             loadedDevicePriority = null;
             loadedInferenceProfile = null;

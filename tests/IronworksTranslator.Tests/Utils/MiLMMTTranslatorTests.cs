@@ -251,4 +251,78 @@ public class MiLMMTTranslatorTests
             requestKind: MiLMMTTranslationKind.Chat);
         Assert.DoesNotContain("Style:", v02ChatPrompt);
     }
+
+    [Theory]
+    [InlineData(true, 99)]
+    [InlineData(false, 0)]
+    public void CreateModelParams_AppliesInferenceProfileAndSwaFull(bool useGpu, int expectedGpuLayers)
+    {
+        var profile = MiLMMTInferenceProfile.GameSafe;
+
+        var modelParams = MiLMMTTranslator.CreateModelParams("model.gguf", profile, useGpu);
+
+        Assert.Equal("model.gguf", modelParams.ModelPath);
+        Assert.Equal(2048u, modelParams.ContextSize);
+        Assert.Equal(expectedGpuLayers, modelParams.GpuLayerCount);
+        Assert.Equal(512u, modelParams.BatchSize);
+        Assert.Equal(128u, modelParams.UBatchSize);
+        Assert.Equal(false, modelParams.SwaFull);
+        Assert.Null(modelParams.TypeK);
+        Assert.Null(modelParams.TypeV);
+    }
+
+    [Fact]
+    public void ComputeReusablePrefixLength_HandlesEmptyPartialAndIdenticalPrompts()
+    {
+        Assert.Equal(0, MiLMMTInferenceSession.ComputeReusablePrefixLength(Array.Empty<int>(), [1, 2, 3]));
+        Assert.Equal(0, MiLMMTInferenceSession.ComputeReusablePrefixLength([1, 2, 3], ReadOnlySpan<int>.Empty));
+        Assert.Equal(0, MiLMMTInferenceSession.ComputeReusablePrefixLength([1, 2, 3], [9, 2, 3]));
+        Assert.Equal(2, MiLMMTInferenceSession.ComputeReusablePrefixLength([1, 2, 3, 4], [1, 2, 9, 8]));
+        // Identical prompt must re-evaluate at least the final token so logits are produced.
+        Assert.Equal(2, MiLMMTInferenceSession.ComputeReusablePrefixLength([1, 2, 3, 4], [1, 2, 3]));
+        Assert.Equal(0, MiLMMTInferenceSession.ComputeReusablePrefixLength([1], [1]));
+    }
+
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(8, 0, true)]
+    [InlineData(8, -1, true)]
+    [InlineData(8, 1, false)]
+    [InlineData(8, 64, false)]
+    public void CanReusePrefixInSwaCache_RejectsEvictedWindowState(int prefixLength, int minCachedPos, bool expected)
+    {
+        Assert.Equal(expected, MiLMMTInferenceSession.CanReusePrefixInSwaCache(prefixLength, minCachedPos));
+    }
+
+    [Theory]
+    [InlineData(100, 64, 2048, 64)]
+    [InlineData(2000, 256, 2048, 48)]
+    [InlineData(2048, 64, 2048, 0)]
+    [InlineData(2500, 64, 2048, 0)]
+    [InlineData(0, 64, 2048, 0)]
+    [InlineData(100, 0, 2048, 0)]
+    public void ComputeEffectiveMaxTokens_CapsOutputWithinContextWindow(
+        int promptTokens,
+        int requestedMaxTokens,
+        int contextSize,
+        int expected)
+    {
+        Assert.Equal(
+            expected,
+            MiLMMTInferenceSession.ComputeEffectiveMaxTokens(promptTokens, requestedMaxTokens, contextSize));
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("안녕하세요.", false)]
+    [InlineData("안녕하세요.<end_of_turn>", true)]
+    [InlineData("안녕하세요.<eos>tail", true)]
+    [InlineData("안녕하세요.</s>", true)]
+    public void ContainsStopSuffix_DetectsStopStringsInTrailingWindow(string text, bool expected)
+    {
+        var sb = new System.Text.StringBuilder(text);
+        string[] stops = ["<end_of_turn>", "<eos>", "</s>"];
+
+        Assert.Equal(expected, MiLMMTInferenceSession.ContainsStopSuffix(sb, stops, scanWindow: 32));
+    }
 }
