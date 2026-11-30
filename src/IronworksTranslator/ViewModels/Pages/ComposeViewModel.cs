@@ -1,23 +1,22 @@
 ﻿using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Settings;
+using IronworksTranslator.Services;
 using IronworksTranslator.Utils;
-using IronworksTranslator.Utils.Translator;
 using IronworksTranslator.Utils.Translators;
 using Serilog;
+using System.ComponentModel;
 
 namespace IronworksTranslator.ViewModels.Pages
 {
-    public partial class ComposeViewModel : ObservableObject
+    public partial class ComposeViewModel : ObservableObject, IDisposable
     {
         private readonly Func<TranslatorBase> _getTranslator;
         private readonly Func<string, string> _localize;
 
-        public ComposeViewModel() : this(() => IronworksSettings.Instance?.TranslatorSettings?.TranslatorEngine switch
+        public ComposeViewModel(ITranslationDispatcher translationDispatcher)
+            : this(() => translationDispatcher.GetTranslator())
         {
-            TranslatorEngine.DeepL_API => App.GetService<DeepLAPITranslator>(),
-            TranslatorEngine.MiLMMT => App.GetService<MiLMMTTranslator>(),
-            _ => App.GetService<PapagoTranslator>()
-        }) { }
+        }
 
         public TranslatorSettings Settings { get; }
         private bool _replacingInput;
@@ -29,17 +28,32 @@ namespace IronworksTranslator.ViewModels.Pages
             _getTranslator = getTranslator;
             _localize = localize ?? Localizer.GetString;
             Settings = settings ?? IronworksSettings.Instance?.TranslatorSettings ?? new TranslatorSettings();
-            Settings.PropertyChanged += (_, e) =>
+            Settings.PropertyChanged += OnSettingsPropertyChanged;
+        }
+
+        private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            switch (e.PropertyName)
             {
-                if (e.PropertyName == nameof(TranslatorSettings.ComposeShowDetails))
-                {
+                case nameof(TranslatorSettings.ComposeShowDetails):
                     OnPropertyChanged(nameof(MinimumWindowHeight));
                     if (_inputIsResult && Settings.ComposeShowDetails)
                         ReplaceInput(_originalInput, false);
                     else if (!Settings.ComposeShowDetails && InputText == _originalInput && !string.IsNullOrWhiteSpace(TranslatedText))
                         ReplaceInput(TranslatedText, true);
-                }
-            };
+                    break;
+                case nameof(TranslatorSettings.ComposeSourceLanguage):
+                    OnPropertyChanged(nameof(SourceLanguage));
+                    break;
+                case nameof(TranslatorSettings.ComposeTargetLanguage):
+                    OnPropertyChanged(nameof(TargetLanguage));
+                    break;
+            }
+        }
+
+        public void Dispose()
+        {
+            Settings.PropertyChanged -= OnSettingsPropertyChanged;
         }
 
         public TranslationLanguageCode SourceLanguage { get => Settings.ComposeSourceLanguage; set => Settings.ComposeSourceLanguage = value; }

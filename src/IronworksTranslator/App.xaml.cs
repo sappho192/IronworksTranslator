@@ -103,6 +103,7 @@ namespace IronworksTranslator
                 services.AddSingleton<PapagoTranslator>();
                 services.AddSingleton<DeepLAPITranslator>();
                 services.AddSingleton<MiLMMTTranslator>();
+                services.AddSingleton<ITranslationDispatcher, TranslationDispatcher>();
                 services.AddSingleton<TranslatorFallbackService>();
                 services.AddSingleton<TranslationReportService>();
             }).Build();
@@ -330,6 +331,8 @@ namespace IronworksTranslator
                 Log.Error(ex, "OnExit: Unexpected failure while stopping host.");
             }
 
+            IronworksTranslator.Models.Settings.IronworksSettings.FlushPendingSave();
+
             Log.Information("OnExit: IronworksTranslator closed.");
             Log.CloseAndFlush();
         }
@@ -428,8 +431,9 @@ namespace IronworksTranslator
             AppPaths.EnsureDirectories();
             var date = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
             var logFilePathWithoutExtension = Path.Combine(AppPaths.LogsDirectory, date);
+            var encryptedLogPath = $"{logFilePathWithoutExtension}.iwlog";
             var encryptedLogSink = new EncryptedLogSink(
-                $"{logFilePathWithoutExtension}.iwlog",
+                encryptedLogPath,
                 EncryptedLogResources.LoadPublicKeyPem());
             var loggerConfiguration = new LoggerConfiguration()
                 .MinimumLevel.Debug()
@@ -446,6 +450,7 @@ namespace IronworksTranslator
 #if !DEBUG
             LegacyLogMigrator.MigrateLegacyTextLogs(AppPaths.LogsDirectory);
 #endif
+            LegacyLogMigrator.PruneOldEncryptedLogs(AppPaths.LogsDirectory, activeLogFilePath: encryptedLogPath);
         }
 
 

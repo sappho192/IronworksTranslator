@@ -32,15 +32,25 @@ namespace IronworksTranslator.Views.Windows
 
         // Semaphore to ensure dialogue messages are processed sequentially
         private readonly SemaphoreSlim _translationSemaphore = new(1, 1);
+        private readonly ITranslationDispatcher _translationDispatcher;
+        private readonly MiLMMTGlossaryService _glossaryService;
+        private readonly TranslationReportService _reportService;
         private readonly List<DialogueSpan> _dialogueSpans = [];
         private TranslationText? _contextMenuTargetDialogue;
         private int _disposed;
 
         private readonly record struct DialogueSpan(int StartOffset, int EndOffset, TranslationText Text);
 
-        public DialogueWindow(DialogueWindowViewModel viewModel)
+        public DialogueWindow(
+            DialogueWindowViewModel viewModel,
+            ITranslationDispatcher translationDispatcher,
+            MiLMMTGlossaryService glossaryService,
+            TranslationReportService reportService)
         {
             ViewModel = viewModel;
+            _translationDispatcher = translationDispatcher;
+            _glossaryService = glossaryService;
+            _reportService = reportService;
             DataContext = this;
 
             InitializeComponent();
@@ -151,7 +161,6 @@ namespace IronworksTranslator.Views.Windows
                             : null;
                         var targetLanguage =
                             (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-                        var glossaryService = App.GetService<MiLMMTGlossaryService>();
                         var translated = await TranslateAsync(msg, sourceLanguage, engine, speaker).ConfigureAwait(false);
                         var translatedSpeaker = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
                             speaker,
@@ -160,8 +169,7 @@ namespace IronworksTranslator.Views.Windows
                             ex => Log.Warning(
                                 ex,
                                 "Failed to translate dialogue speaker; using the original speaker."),
-                            speakerName => glossaryService != null
-                                && glossaryService.TryResolveNpcName(
+                            speakerName => _glossaryService.TryResolveNpcName(
                                     (TranslationLanguageCode)sourceLanguage,
                                     targetLanguage,
                                     speakerName,
@@ -317,7 +325,7 @@ namespace IronworksTranslator.Views.Windows
 
             try
             {
-                await App.GetService<TranslationReportService>().ShowReportDialogAsync(_contextMenuTargetDialogue);
+                await _reportService.ShowReportDialogAsync(_contextMenuTargetDialogue);
             }
             catch (Exception ex)
             {
@@ -363,42 +371,22 @@ namespace IronworksTranslator.Views.Windows
             }
         }
 
-        private static async Task<string> TranslateAsync(
+        private Task<string> TranslateAsync(
             string input,
             ClientLanguage channelLanguage,
             TranslatorEngine? translatorEngine = null,
             string? speakerName = null)
         {
-            Log.Debug("Translating dialogue text (Length: {Length}).", input.Length);
-            var switcher = translatorEngine ?? IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
             var sourceLanguage = (TranslationLanguageCode)channelLanguage;
             var targetLanguage = (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-            var result = switcher switch
-            {
-                TranslatorEngine.Papago => await App.GetService<PapagoTranslator>().TranslateAsync(
-                    input,
-                    sourceLanguage,
-                    targetLanguage).ConfigureAwait(false),
-                TranslatorEngine.DeepL_API => await App.GetService<DeepLAPITranslator>().TranslateAsync(
-                    input,
-                    sourceLanguage,
-                    targetLanguage).ConfigureAwait(false),
-                TranslatorEngine.MiLMMT => await App.GetService<MiLMMTTranslator>().TranslateAsync(
-                    input,
-                    sourceLanguage,
-                    targetLanguage,
-                    MiLMMTTranslationKind.Dialogue,
-                    CancellationToken.None,
-                    speakerName).ConfigureAwait(false),
-                _ => input,
-            };
-
-            if (!Enum.IsDefined(switcher))
-            {
-                Log.Warning("Unknown translator engine {TranslatorEngine}. Returning original input.", switcher);
-            }
-
-            return result;
+            return _translationDispatcher.TranslateAsync(
+                input,
+                sourceLanguage,
+                targetLanguage,
+                translatorEngine,
+                MiLMMTTranslationKind.Dialogue,
+                speakerName,
+                CancellationToken.None);
         }
 
         private void RepositionEndTimer_Tick(object? sender, EventArgs e)
@@ -437,6 +425,11 @@ namespace IronworksTranslator.Views.Windows
         {
             e.Cancel = true;
             TranslationWindowVisibility.SetVisible(this, false);
+            var dashboard = App.GetService<ViewModels.Pages.DashboardViewModel>();
+            if (dashboard != null)
+            {
+                dashboard.IsDialogueWindowVisible = false;
+            }
         }
 
         private void Window_SizeChanged(object sender, SizeChangedEventArgs e)

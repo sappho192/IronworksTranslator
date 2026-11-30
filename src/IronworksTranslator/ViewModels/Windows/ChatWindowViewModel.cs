@@ -45,6 +45,7 @@ namespace IronworksTranslator.ViewModels.Windows
 
         private readonly DispatcherTimer chatboxTimer;
         private readonly TranslationReportService _reportService;
+        private readonly ITranslationDispatcher _translationDispatcher;
 
         // Semaphore to ensure messages are processed sequentially
         private readonly SemaphoreSlim _translationSemaphore = new(1, 1);
@@ -56,9 +57,12 @@ namespace IronworksTranslator.ViewModels.Windows
         private const bool IsRetranslateUiEnabled = false;
 #endif
 
-        public ChatWindowViewModel(TranslationReportService reportService)
+        public ChatWindowViewModel(
+            TranslationReportService reportService,
+            ITranslationDispatcher translationDispatcher)
         {
             _reportService = reportService;
+            _translationDispatcher = translationDispatcher;
             ChatDocument = new FlowDocument();
             Messenger.Register<PropertyChangedMessage<double>>(this, OnDoubleMessage);
 
@@ -177,23 +181,9 @@ namespace IronworksTranslator.ViewModels.Windows
                 }
 
                 var targetLanguage = IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-                var markerDecode = chat.Bytes.DecodeAutoTranslateMarker(
+                var (markerDecode, sourceDecode, targetDecode) = chat.Bytes.DecodeAutoTranslateAll(
                     channel.MajorLanguage,
                     targetLanguage);
-                var sourceDecode = markerDecode.HasAutoTranslate
-                    ? chat.Bytes.DecodeAutoTranslate(
-                        channel.MajorLanguage,
-                        channel.MajorLanguage,
-                        targetLanguage,
-                        channel.MajorLanguage)
-                    : markerDecode;
-                var targetDecode = markerDecode.HasAutoTranslate
-                    ? chat.Bytes.DecodeAutoTranslate(
-                        targetLanguage,
-                        channel.MajorLanguage,
-                        targetLanguage,
-                        channel.MajorLanguage)
-                    : markerDecode;
 
                 ChatLogItem decodedChat = sourceDecode.DecodedChat;
                 ChatLogItem targetChat = targetDecode.DecodedChat;
@@ -319,7 +309,6 @@ namespace IronworksTranslator.ViewModels.Windows
                    code == ChatCode.System ||
                    code == ChatCode.Error ||
                    code == ChatCode.Notice ||
-                   code == ChatCode.Emote ||
                    code == ChatCode.MarketSold ||
                    code == ChatCode.Echo ||
                    code == ChatCode.GilReceive ||
@@ -467,7 +456,7 @@ namespace IronworksTranslator.ViewModels.Windows
             return result;
         }
 
-        private static async Task<TranslationText> CreateTranslationTextAsync(
+        private async Task<TranslationText> CreateTranslationTextAsync(
             string originalText,
             ClientLanguage sourceLanguage,
             string author,
@@ -523,7 +512,7 @@ namespace IronworksTranslator.ViewModels.Windows
             }
         }
 
-        private static async Task<string> TranslateDialogueSpeakerAsync(
+        private async Task<string> TranslateDialogueSpeakerAsync(
             string? speaker,
             ClientLanguage sourceLanguage,
             CancellationToken cancellationToken)
@@ -869,44 +858,7 @@ namespace IronworksTranslator.ViewModels.Windows
             }
         }
 
-        private static string Translate(string input, ClientLanguage channelLanguage, TranslatorEngine? translatorEngine = null)
-        {
-            Log.Information($"Translating {input}");
-            string result = string.Empty;
-            var switcher = translatorEngine ?? IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
-            switch (switcher)
-            {
-                case TranslatorEngine.Papago:
-                    result = App.GetService<PapagoTranslator>().Translate(
-                            input,
-                            (TranslationLanguageCode)channelLanguage,
-                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage
-                        );
-                    break;
-                case TranslatorEngine.DeepL_API:
-                    result = App.GetService<DeepLAPITranslator>().Translate(
-                            input,
-                            (TranslationLanguageCode)channelLanguage,
-                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage
-                        );
-                    break;
-                case TranslatorEngine.MiLMMT:
-                    result = App.GetService<MiLMMTTranslator>().Translate(
-                            input,
-                            (TranslationLanguageCode)channelLanguage,
-                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage
-                        );
-                    break;
-                default:
-                    Log.Warning("Unknown translator engine {TranslatorEngine}. Returning original input.", switcher);
-                    result = input;
-                    break;
-            }
-            Log.Information($"Translated {input}");
-            return result;
-        }
-
-        private static async Task<string> TranslateAsync(
+        private Task<string> TranslateAsync(
             string input,
             ClientLanguage channelLanguage,
             MiLMMTTranslationKind requestKind,
@@ -914,37 +866,16 @@ namespace IronworksTranslator.ViewModels.Windows
             TranslatorEngine? translatorEngine = null,
             string? speakerName = null)
         {
-            Log.Information("Translating {Input}", input);
-            var switcher = translatorEngine ?? IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
             var targetLanguage = (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
             var sourceLanguage = (TranslationLanguageCode)channelLanguage;
-            var result = switcher switch
-            {
-                TranslatorEngine.Papago => await App.GetService<PapagoTranslator>().TranslateAsync(
-                    input,
-                    sourceLanguage,
-                    targetLanguage),
-                TranslatorEngine.DeepL_API => await App.GetService<DeepLAPITranslator>().TranslateAsync(
-                    input,
-                    sourceLanguage,
-                    targetLanguage),
-                TranslatorEngine.MiLMMT => await App.GetService<MiLMMTTranslator>().TranslateAsync(
-                    input,
-                    sourceLanguage,
-                    targetLanguage,
-                    requestKind,
-                    cancellationToken,
-                    speakerName),
-                _ => input,
-            };
-
-            if (!Enum.IsDefined(switcher))
-            {
-                Log.Warning("Unknown translator engine {TranslatorEngine}. Returning original input.", switcher);
-            }
-
-            Log.Information("Translated {Input}", input);
-            return result;
+            return _translationDispatcher.TranslateAsync(
+                input,
+                sourceLanguage,
+                targetLanguage,
+                translatorEngine,
+                requestKind,
+                speakerName,
+                cancellationToken);
         }
 
         private static bool ContainsNativeLanguage(string sentence)
@@ -1063,30 +994,6 @@ namespace IronworksTranslator.ViewModels.Windows
             {
                 await _reportService.ShowReportDialogAsync(tParagraph.Text);
             }
-        }
-
-        private static string GetTextFromParagraph(Paragraph paragraph)
-        {
-            var sb = new StringBuilder();
-            foreach (Inline inline in paragraph.Inlines)
-            {
-                if (inline is Run run)
-                {
-                    sb.Append(run.Text);
-                }
-                else if (inline is Span span)
-                {
-                    foreach (Inline childInline in span.Inlines)
-                    {
-                        if (childInline is Run childRun)
-                        {
-                            sb.Append(childRun.Text);
-                        }
-                    }
-                }
-                // Handle other types of Inline elements if necessary
-            }
-            return sb.ToString();
         }
     }
 #pragma warning restore CS8602

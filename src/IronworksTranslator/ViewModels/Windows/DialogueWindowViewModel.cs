@@ -5,9 +5,9 @@ using IronworksTranslator.ViewModels.Pages;
 
 namespace IronworksTranslator.ViewModels.Windows
 {
-    public partial class DialogueWindowViewModel : ObservableRecipient
+    public partial class DialogueWindowViewModel : ObservableRecipient, IDisposable
     {
-        public DialogueWindowViewModel() 
+        public DialogueWindowViewModel()
         {
             Messenger.Register<PropertyChangedMessage<double>>(this, OnDoubleMessage);
         }
@@ -15,8 +15,6 @@ namespace IronworksTranslator.ViewModels.Windows
 #pragma warning disable CS8602
         [ObservableProperty]
         private bool _isDraggable = IronworksSettings.Instance.ChatUiSettings.IsDraggable;
-        [ObservableProperty]
-        private bool _isResizable = IronworksSettings.Instance.ChatUiSettings.IsResizable;
         [ObservableProperty]
         private double _windowOpacity = IronworksSettings.Instance.ChatUiSettings.DialogueWindowOpacity;
         [ObservableProperty]
@@ -35,9 +33,9 @@ namespace IronworksTranslator.ViewModels.Windows
             }
         }
 
-        internal void ChangeChatFontSize(int value)
+        public void Dispose()
         {
-            return;
+            Messenger.UnregisterAll(this);
         }
     }
 }

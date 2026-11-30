@@ -149,62 +149,16 @@ namespace IronworksTranslator.Services
             }
         }
 
-        internal static async Task DeleteModelFilesAsync(
-            IEnumerable<MiLMMTModelProfile> profiles,
-            Func<string, Task> unloadIfLoadedAsync)
-        {
-            foreach (var profile in profiles)
-            {
-                await DeleteModelFileAsync(profile, unloadIfLoadedAsync);
-            }
-        }
-
-        internal static async Task DeleteModelFileAsync(
+        internal static Task DeleteModelFileAsync(
             MiLMMTModelProfile profile,
             Func<string, Task> unloadIfLoadedAsync)
         {
-            await unloadIfLoadedAsync(profile.FilePath);
-
-            if (File.Exists(profile.FilePath))
-            {
-                File.Delete(profile.FilePath);
-            }
-
-            var tempPath = $"{profile.FilePath}.download";
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-
-            TryDeleteEmptyDirectory(profile.DirectoryPath);
+            return MiLMMTModelStorageService.DeleteModelFileAsync(profile, unloadIfLoadedAsync);
         }
 
         internal static long GetInstalledFileBytes(MiLMMTModelProfile profile)
         {
-            try
-            {
-                var info = new FileInfo(profile.FilePath);
-                return info.Exists ? info.Length : profile.FileSize;
-            }
-            catch
-            {
-                return profile.FileSize;
-            }
-        }
-
-        private static void TryDeleteEmptyDirectory(string directoryPath)
-        {
-            try
-            {
-                if (Directory.Exists(directoryPath) && !Directory.EnumerateFileSystemEntries(directoryPath).Any())
-                {
-                    Directory.Delete(directoryPath);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Debug(ex, "Could not remove empty MiLMMT model directory {DirectoryPath}.", directoryPath);
-            }
+            return MiLMMTModelStorageService.GetInstalledFileBytes(profile);
         }
     }
 }

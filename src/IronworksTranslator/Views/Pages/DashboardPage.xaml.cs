@@ -51,21 +51,5 @@ namespace IronworksTranslator.Views.Pages
                 Log.Warning(ex, "Failed while running startup prompts on dashboard.");
             }
         }
-
-        private void tsShowChatWindow_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is ToggleSwitch ui)
-            {
-                var chatWindow = App.GetService<ChatWindow>();
-                if (ui.IsChecked == true)
-                {
-                    TranslationWindowVisibility.SetVisible(chatWindow, true);
-                }
-                else
-                {
-                    TranslationWindowVisibility.SetVisible(chatWindow, false);
-                }
-            }
-        }
     }
 }

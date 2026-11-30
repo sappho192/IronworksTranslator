@@ -150,6 +150,26 @@ public class ComposeViewModelTests
         Assert.Equal(("bonjour", TranslationLanguageCode.French, TranslationLanguageCode.German), translator.Calls[0]);
     }
 
+    [Fact]
+    public void LanguageProperties_RaisePropertyChangedOnUpdateAndSwap()
+    {
+        var vm = Create(new FakeTranslator((text, _, _) => Task.FromResult(text)));
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.SourceLanguage = TranslationLanguageCode.French;
+        vm.TargetLanguage = TranslationLanguageCode.German;
+        Assert.Contains(nameof(ComposeViewModel.SourceLanguage), changed);
+        Assert.Contains(nameof(ComposeViewModel.TargetLanguage), changed);
+
+        changed.Clear();
+        vm.SwapLanguagesCommand.Execute(null);
+        Assert.Contains(nameof(ComposeViewModel.SourceLanguage), changed);
+        Assert.Contains(nameof(ComposeViewModel.TargetLanguage), changed);
+        Assert.Equal(TranslationLanguageCode.German, vm.SourceLanguage);
+        Assert.Equal(TranslationLanguageCode.French, vm.TargetLanguage);
+    }
+
     private static ComposeViewModel Create(FakeTranslator translator) => new(() => translator, key => key, new TranslatorSettings { ComposeShowDetails = true })
     {
         SourceLanguage = TranslationLanguageCode.English,

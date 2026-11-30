@@ -26,6 +26,7 @@ namespace IronworksTranslator.ViewModels.Pages
     {
         private readonly AppUpdateService _appUpdateService;
         private readonly GitHubReleaseNotesService _releaseNotesService;
+        private readonly ChatLookupService _chatLookupService;
         private readonly SemaphoreSlim _releaseNotesLoadLock = new(1, 1);
         private readonly StartupReleaseNotesPrompt _startupReleaseNotesPrompt = new();
         private readonly StartupMiLMMTUpgradePrompt _startupMiLMMTUpgradePrompt = new();
@@ -40,6 +41,9 @@ namespace IronworksTranslator.ViewModels.Pages
         private string _translatorToogleStateDescription = Localizer.GetString("dashboard.translator.disabled.description");
         [ObservableProperty]
         private string _translatorIcon = "DesktopSpeakerOff20";
+
+        [ObservableProperty]
+        private bool _isChatWindowVisible = true;
 
 #pragma warning disable CS8602
         [ObservableProperty]
@@ -65,10 +69,12 @@ namespace IronworksTranslator.ViewModels.Pages
 
         public DashboardViewModel(
             AppUpdateService appUpdateService,
-            GitHubReleaseNotesService releaseNotesService)
+            GitHubReleaseNotesService releaseNotesService,
+            ChatLookupService chatLookupService)
         {
             _appUpdateService = appUpdateService;
             _releaseNotesService = releaseNotesService;
+            _chatLookupService = chatLookupService;
         }
 
         public async Task LoadReleaseNotesAsync(CancellationToken cancellationToken = default)
@@ -302,21 +308,11 @@ namespace IronworksTranslator.ViewModels.Pages
         private static async Task DeleteLegacyMiLMMTModelsAsync(IReadOnlyList<MiLMMTModelProfile> legacyProfiles)
         {
             var translator = App.GetService<MiLMMTTranslator>();
-            foreach (var profile in legacyProfiles)
-            {
-                try
-                {
-                    await StartupMiLMMTUpgradePrompt.DeleteModelFileAsync(
-                        profile,
-                        path => translator != null
-                            ? translator.UnloadModelIfLoadedAsync(path)
-                            : Task.CompletedTask);
-                }
-                catch (Exception ex)
-                {
-                    Log.Warning(ex, "Failed to delete legacy MiLMMT model file {ModelPath}.", profile.FilePath);
-                }
-            }
+            await MiLMMTModelStorageService.DeleteModelFilesBestEffortAsync(
+                legacyProfiles,
+                path => translator != null
+                    ? translator.UnloadModelIfLoadedAsync(path)
+                    : Task.CompletedTask);
 
             App.GetService<SettingsViewModel>()?.RefreshMiLMMTProfileSummary();
         }
@@ -387,21 +383,14 @@ namespace IronworksTranslator.ViewModels.Pages
         [RelayCommand]
         public void OnTranslatorToggle()
         {
+            InitTranslatorToggle();
             if (IsTranslatorActive)
             {
-                TranslatorToogleState = Localizer.GetString("dashboard.translator.enabled");
-                TranslatorToogleStateDescription = Localizer.GetString("dashboard.translator.enabled.description");
-                TranslatorIcon = "DesktopSpeaker20";
-                var chatLookupService = App.GetServices<IHostedService>().OfType<ChatLookupService>().Single();
-                chatLookupService.Initialize();
+                _chatLookupService.Initialize();
             }
             else
             {
-                TranslatorToogleState = Localizer.GetString("dashboard.translator.disabled");
-                TranslatorToogleStateDescription = Localizer.GetString("dashboard.translator.disabled.description");
-                TranslatorIcon = "DesktopSpeakerOff20";
-                var chatLookupService = App.GetServices<IHostedService>().OfType<ChatLookupService>().Single();
-                chatLookupService.Destruct();
+                _chatLookupService.Destruct();
             }
         }
 
@@ -418,6 +407,17 @@ namespace IronworksTranslator.ViewModels.Pages
                 TranslatorToogleState = Localizer.GetString("dashboard.translator.disabled");
                 TranslatorToogleStateDescription = Localizer.GetString("dashboard.translator.disabled.description");
                 TranslatorIcon = "DesktopSpeakerOff20";
+            }
+        }
+
+        [TraceMethod]
+        [RelayCommand]
+        public void OnChatWindowVisibilityToggle()
+        {
+            var chatWindow = App.GetService<ChatWindow>();
+            if (chatWindow != null)
+            {
+                TranslationWindowVisibility.SetVisible(chatWindow, IsChatWindowVisible);
             }
         }
 

@@ -18,20 +18,17 @@ namespace IronworksTranslator.Services
     {
         private readonly IContentDialogService _contentDialogService;
         private readonly BiggsWorker _biggsWorker;
-        private readonly PapagoTranslator _papagoTranslator;
-        private readonly DeepLAPITranslator _deepLTranslator;
+        private readonly ITranslationDispatcher _translationDispatcher;
         private int _isDialogOpen;
 
         public TranslationReportService(
             IContentDialogService contentDialogService,
             BiggsWorker biggsWorker,
-            PapagoTranslator papagoTranslator,
-            DeepLAPITranslator deepLTranslator)
+            ITranslationDispatcher translationDispatcher)
         {
             _contentDialogService = contentDialogService;
             _biggsWorker = biggsWorker;
-            _papagoTranslator = papagoTranslator;
-            _deepLTranslator = deepLTranslator;
+            _translationDispatcher = translationDispatcher;
         }
 
         public async Task ShowReportDialogAsync(
@@ -116,13 +113,19 @@ namespace IronworksTranslator.Services
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (engine is not (TranslatorEngine.Papago or TranslatorEngine.DeepL_API))
+            {
+                return Task.FromResult(input);
+            }
+
             return Task.Run(
-                () => engine switch
-                {
-                    TranslatorEngine.Papago => _papagoTranslator.TranslateAsync(input, sourceLanguage, targetLanguage),
-                    TranslatorEngine.DeepL_API => _deepLTranslator.TranslateAsync(input, sourceLanguage, targetLanguage),
-                    _ => Task.FromResult(input),
-                },
+                () => _translationDispatcher.TranslateAsync(
+                    input,
+                    sourceLanguage,
+                    targetLanguage,
+                    engine,
+                    MiLMMTTranslationKind.Manual,
+                    cancellationToken: cancellationToken),
                 cancellationToken);
         }
     }

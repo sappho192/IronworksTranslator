@@ -10,6 +10,7 @@ public class ChatWindowViewModelHelperTests
     [Theory]
     [InlineData(ChatCode.System, true)]
     [InlineData(ChatCode.Recruitment, true)]
+    [InlineData(ChatCode.Emote, false)]
     [InlineData(ChatCode.Say, false)]
     public void IsSystemMessage_ClassifiesSystemCodes(ChatCode code, bool expected)
     {

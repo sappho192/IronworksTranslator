@@ -37,11 +37,5 @@ namespace IronworksTranslator.ViewModels.Windows
                 TargetPageType = typeof(Views.Pages.SettingsPage)
             },
         ];
-
-        [ObservableProperty]
-        private ObservableCollection<MenuItem> _trayMenuItems =
-        [
-            new MenuItem { Header = "Home", Tag = "tray_home" }
-        ];
     }
 }

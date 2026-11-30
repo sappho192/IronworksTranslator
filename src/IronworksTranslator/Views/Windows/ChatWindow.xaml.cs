@@ -114,6 +114,11 @@ namespace IronworksTranslator.Views.Windows
         {
             e.Cancel = true;
             TranslationWindowVisibility.SetVisible(this, false);
+            var dashboard = App.GetService<ViewModels.Pages.DashboardViewModel>();
+            if (dashboard != null)
+            {
+                dashboard.IsChatWindowVisible = false;
+            }
         }
 
         protected override void OnContentRendered(EventArgs e)
