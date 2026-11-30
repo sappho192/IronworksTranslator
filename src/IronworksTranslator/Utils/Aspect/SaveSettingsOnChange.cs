@@ -11,7 +11,7 @@ namespace IronworksTranslator.Utils.Aspect
             context.Proceed();
             if (!IronworksSettings.IsAutoSaveSuppressed && IronworksSettings.Instance != null)
             {
-                IronworksSettings.UpdateSettingsFile(IronworksSettings.Instance);
+                IronworksSettings.RequestDeferredSave(IronworksSettings.Instance);
             }
         }
     }

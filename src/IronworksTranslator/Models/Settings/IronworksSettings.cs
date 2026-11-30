@@ -13,6 +13,9 @@ namespace IronworksTranslator.Models.Settings
     public class IronworksSettings
     {
         private static readonly object SettingsFileLock = new();
+        private static readonly TimeSpan DeferredSaveDebounce = TimeSpan.FromMilliseconds(250);
+        private static Timer? _deferredSaveTimer;
+        private static IronworksSettings? _pendingDeferredSaveSettings;
         private static int _autoSaveSuppressionDepth;
 
         private static readonly IDeserializer SettingsDeserializer = new DeserializerBuilder()
@@ -124,10 +127,57 @@ namespace IronworksTranslator.Models.Settings
         {
             lock (SettingsFileLock)
             {
+                _pendingDeferredSaveSettings = null;
+                _deferredSaveTimer?.Change(Timeout.Infinite, Timeout.Infinite);
                 WriteSettingsFile(
                     AppPaths.SettingsFilePath,
                     SerializeSettings(settings));
             }
+        }
+
+        public static void RequestDeferredSave(IronworksSettings settings)
+        {
+            if (IsAutoSaveSuppressed)
+            {
+                return;
+            }
+
+            lock (SettingsFileLock)
+            {
+                _pendingDeferredSaveSettings = settings;
+                _deferredSaveTimer ??= new Timer(OnDeferredSaveTimerTick, null, Timeout.Infinite, Timeout.Infinite);
+                _deferredSaveTimer.Change(DeferredSaveDebounce, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        public static void FlushPendingSave()
+        {
+            lock (SettingsFileLock)
+            {
+                _deferredSaveTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+                var pending = _pendingDeferredSaveSettings;
+                _pendingDeferredSaveSettings = null;
+                if (pending == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    WriteSettingsFile(
+                        AppPaths.SettingsFilePath,
+                        SerializeSettings(pending));
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Failed to flush pending settings save.");
+                }
+            }
+        }
+
+        private static void OnDeferredSaveTimerTick(object? state)
+        {
+            FlushPendingSave();
         }
 
         internal static void RepairLegacyV1SettingsSnapshotForBeta2(IronworksSettings settings)

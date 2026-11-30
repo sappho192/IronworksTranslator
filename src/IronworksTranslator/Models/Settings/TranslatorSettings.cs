@@ -54,7 +54,7 @@ namespace IronworksTranslator.Models.Settings
         {
             if (!IronworksSettings.IsAutoSaveSuppressed && IronworksSettings.Instance != null)
             {
-                IronworksSettings.UpdateSettingsFile(IronworksSettings.Instance);
+                IronworksSettings.RequestDeferredSave(IronworksSettings.Instance);
             }
         }
 
