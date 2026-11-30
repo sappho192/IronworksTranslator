@@ -202,6 +202,18 @@ public class TranslatorFallbackPolicyTests
     }
 
     [Fact]
+    public void FindAvailableLocalProfile_FallsBackToRetiredTemporaryFallbackProfile()
+    {
+        var retiredFallback = MiLMMTModelProfiles.Retired.First(p => p.AllowTemporaryFallback);
+
+        var resolved = TranslatorFallbackPolicy.FindAvailableLocalProfile(
+            Default1BQ8,
+            Downloaded(retiredFallback));
+
+        Assert.Equal(retiredFallback, resolved);
+    }
+
+    [Fact]
     public void OutcomeReported_ListenerFailureDoesNotBreakTranslation()
     {
         var translator = new FakeTranslator();

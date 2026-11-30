@@ -1,4 +1,5 @@
 using IronworksTranslator.Models.Enums;
+using System.Buffers;
 using System.Text.Json;
 
 namespace IronworksTranslator.Utils.Translator
@@ -106,7 +107,7 @@ namespace IronworksTranslator.Utils.Translator
 
                 var caseInsensitive = IsLatinScriptLanguage(sourceLanguage);
                 var minSourceLength = sourceLanguage is TranslationLanguageCode.Japanese or TranslationLanguageCode.Korean ? 2 : 3;
-                var buckets = new Dictionary<string, List<IndexedTerm>>(StringComparer.Ordinal);
+                var buckets = new Dictionary<int, List<IndexedTerm>>();
                 var pairCount = 0;
 
                 foreach (var item in pairProperty.Value.EnumerateArray())
@@ -132,7 +133,7 @@ namespace IronworksTranslator.Utils.Translator
                     }
 
                     var matchKey = NormalizeApostrophes(caseInsensitive ? source.ToLowerInvariant() : source);
-                    var prefix = matchKey[..2];
+                    var prefix = MakePrefixKey(matchKey[0], matchKey[1]);
                     if (!buckets.TryGetValue(prefix, out var list))
                     {
                         list = [];
@@ -283,7 +284,7 @@ namespace IronworksTranslator.Utils.Translator
 
             for (var i = 0; i <= haystack.Length - 2; i++)
             {
-                var prefix = haystack.Substring(i, 2);
+                var prefix = MakePrefixKey(haystack[i], haystack[i + 1]);
                 if (!pairIndex.Buckets.TryGetValue(prefix, out var bucket))
                 {
                     continue;
@@ -488,9 +489,14 @@ namespace IronworksTranslator.Utils.Translator
                 or TranslationLanguageCode.French;
         }
 
+        private static readonly SearchValues<char> ApostropheOrColonChars =
+            SearchValues.Create("\u2019\u2018\uFF07\uFF1A");
+
+        private static int MakePrefixKey(char first, char second) => (first << 16) | second;
+
         private static string NormalizeApostrophes(string text)
         {
-            return text.IndexOfAny(['\u2019', '\u2018', '\uFF07', '\uFF1A']) >= 0
+            return text.AsSpan().IndexOfAny(ApostropheOrColonChars) >= 0
                 ? text.Replace('\u2019', '\'').Replace('\u2018', '\'').Replace('\uFF07', '\'').Replace('\uFF1A', ':')
                 : text;
         }
@@ -577,7 +583,7 @@ namespace IronworksTranslator.Utils.Translator
 
         private sealed record PairIndex(
             bool CaseInsensitive,
-            Dictionary<string, List<IndexedTerm>> Buckets);
+            Dictionary<int, List<IndexedTerm>> Buckets);
 
         private readonly record struct IndexedTerm(
             string Source,

@@ -15,6 +15,7 @@ namespace IronworksTranslator.Utils.Translator
         private readonly TimeSpan stableWindow;
         private readonly TimeSpan interimStableWindow;
         private string? candidate;
+        private bool candidateIsTentative;
         private TimeSpan candidateSince;
 
         public PapagoTranslationSettler(
@@ -37,6 +38,7 @@ namespace IronworksTranslator.Utils.Translator
             if (text.Length == 0)
             {
                 candidate = null;
+                candidateIsTentative = false;
                 return null;
             }
 
@@ -44,16 +46,16 @@ namespace IronworksTranslator.Utils.Translator
             {
                 candidate = text;
                 candidateSince = elapsed;
+                // The caller clears the target before typing, so text equal to the source is Papago's real answer
+                // for numbers, names or text already in the target language, not a failure. Like text ending with
+                // "..." (possibly the interim result, or a final one when the source itself ends with "..."),
+                // only a long period without change proves it is final.
+                candidateIsTentative = text.EndsWith(InterimMarker, StringComparison.Ordinal)
+                    || PapagoTranslator.IsSameText(text, sourceText);
                 return null;
             }
 
-            // The caller clears the target before typing, so text equal to the source is Papago's real answer
-            // for numbers, names or text already in the target language, not a failure. Like text ending with
-            // "..." (possibly the interim result, or a final one when the source itself ends with "..."),
-            // only a long period without change proves it is final.
-            var isTentative = text.EndsWith(InterimMarker, StringComparison.Ordinal)
-                || PapagoTranslator.IsSameText(text, sourceText);
-            var window = isTentative ? interimStableWindow : stableWindow;
+            var window = candidateIsTentative ? interimStableWindow : stableWindow;
             return elapsed - candidateSince >= window ? text : null;
         }
 

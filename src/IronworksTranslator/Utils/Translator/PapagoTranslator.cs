@@ -46,9 +46,13 @@ namespace IronworksTranslator.Utils.Translator
             })()
             """;
 
+        private const int MaxCachedPages = 4;
+
         private readonly SemaphoreSlim browserSemaphore = new(1, 1);
         private readonly CancellationTokenSource disposeCts = new();
         private readonly Dictionary<string, PapagoPage> pagesByLanguagePair = [];
+        private readonly LinkedList<string> pageUsageOrder = [];
+        private IBrowser? sharedBrowser;
         private int disposed;
 
         private readonly TranslationLanguageCode[] translationLanguages = [
@@ -184,6 +188,9 @@ namespace IronworksTranslator.Utils.Translator
                     }
 
                     pagesByLanguagePair.Clear();
+                    pageUsageOrder.Clear();
+                    WebBrowser.CloseBrowserWithTimeout(sharedBrowser);
+                    sharedBrowser = null;
                 }
                 else
                 {
@@ -246,19 +253,29 @@ namespace IronworksTranslator.Utils.Translator
         /// </summary>
         private async Task<PapagoPage> GetReadyPageAsync(string languagePair, string sk, string tk)
         {
+            if (sharedBrowser == null || sharedBrowser.IsClosed)
+            {
+                DiscardAllPagesAndBrowser();
+                Log.Debug("Launching shared Papago headless Chromium browser.");
+                sharedBrowser = await WebBrowser.LaunchSharedBrowserAsync().ConfigureAwait(false);
+            }
+
             if (pagesByLanguagePair.TryGetValue(languagePair, out var page) && !page.Browser.IsConnected)
             {
-                Log.Warning("Papago browser for language pair {LanguagePair} disconnected; discarding before reuse.", languagePair);
+                Log.Warning("Papago page for language pair {LanguagePair} disconnected; discarding before reuse.", languagePair);
                 DiscardPage(languagePair);
                 page = null;
             }
 
             if (page == null)
             {
-                Log.Debug("Creating Papago browser for language pair {LanguagePair}", languagePair);
-                page = new PapagoPage(await WebBrowser.CreateAsync().ConfigureAwait(false));
+                EvictLeastRecentlyUsedPageIfNeeded();
+                Log.Debug("Creating Papago tab for language pair {LanguagePair}", languagePair);
+                page = new PapagoPage(await WebBrowser.CreateOnBrowserAsync(sharedBrowser).ConfigureAwait(false));
                 pagesByLanguagePair[languagePair] = page;
             }
+
+            TouchPageUsage(languagePair);
 
             if (page.IsReady)
             {
@@ -393,7 +410,37 @@ namespace IronworksTranslator.Utils.Translator
         {
             if (pagesByLanguagePair.Remove(languagePair, out var page))
             {
+                pageUsageOrder.Remove(languagePair);
                 page.Browser.Dispose();
+            }
+        }
+
+        private void DiscardAllPagesAndBrowser()
+        {
+            foreach (var page in pagesByLanguagePair.Values)
+            {
+                page.Browser.Dispose();
+            }
+
+            pagesByLanguagePair.Clear();
+            pageUsageOrder.Clear();
+            WebBrowser.CloseBrowserWithTimeout(sharedBrowser);
+            sharedBrowser = null;
+        }
+
+        private void TouchPageUsage(string languagePair)
+        {
+            pageUsageOrder.Remove(languagePair);
+            pageUsageOrder.AddLast(languagePair);
+        }
+
+        private void EvictLeastRecentlyUsedPageIfNeeded()
+        {
+            while (pagesByLanguagePair.Count >= MaxCachedPages && pageUsageOrder.First != null)
+            {
+                var oldestPair = pageUsageOrder.First.Value;
+                Log.Debug("Evicting least recently used Papago tab {LanguagePair}", oldestPair);
+                DiscardPage(oldestPair);
             }
         }
 
@@ -423,17 +470,29 @@ namespace IronworksTranslator.Utils.Translator
 
         internal static bool IsSameText(string? left, string? right)
         {
-            return string.Equals(
-                NormalizeForComparison(left),
-                NormalizeForComparison(right),
-                StringComparison.Ordinal);
-        }
+            var leftSpan = left.AsSpan();
+            var rightSpan = right.AsSpan();
+            var i = 0;
+            var j = 0;
 
-        private static string NormalizeForComparison(string? value)
-        {
-            return string.IsNullOrWhiteSpace(value)
-                ? string.Empty
-                : string.Concat(value.Where(ch => !char.IsWhiteSpace(ch)));
+            while (true)
+            {
+                while (i < leftSpan.Length && char.IsWhiteSpace(leftSpan[i])) i++;
+                while (j < rightSpan.Length && char.IsWhiteSpace(rightSpan[j])) j++;
+
+                if (i == leftSpan.Length || j == rightSpan.Length)
+                {
+                    return i == leftSpan.Length && j == rightSpan.Length;
+                }
+
+                if (leftSpan[i] != rightSpan[j])
+                {
+                    return false;
+                }
+
+                i++;
+                j++;
+            }
         }
 
         private sealed class PapagoPage(WebBrowser browser)

@@ -124,10 +124,16 @@ namespace IronworksTranslator.Utils.Translator
                 return currentProfile;
             }
 
-            return MiLMMTModelProfiles.All
+            var officialAvailable = MiLMMTModelProfiles.All
                 .OrderBy(profile => profile.Size == currentProfile.Size ? 0 : 1)
                 .ThenBy(profile => profile.FileSize)
                 .FirstOrDefault(isModelAvailable);
+            if (officialAvailable != null)
+            {
+                return officialAvailable;
+            }
+
+            return MiLMMTModelProfiles.FindTemporaryFallbackProfile(currentProfile, isModelAvailable);
         }
 
         /// <summary>

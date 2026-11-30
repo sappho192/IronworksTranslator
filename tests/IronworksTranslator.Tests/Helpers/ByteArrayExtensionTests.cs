@@ -164,6 +164,54 @@ public class ByteArrayExtensionTests
         Assert.Equal(TranslationLanguageCode.Korean, text.TargetLanguage);
     }
 
+    [Fact]
+    public void DecodeAutoTranslateAll_MatchesIndividualMarkerSourceAndTargetDecodes()
+    {
+        var rawMessage = BuildSayMessage(
+            Encoding.UTF8.GetBytes("Hi "),
+            CreateAutoTranslateBlock(0x02, 0xCA),
+            Encoding.UTF8.GetBytes(" !"));
+
+        var (markerCombined, sourceCombined, targetCombined) = rawMessage.DecodeAutoTranslateAll(
+            ClientLanguage.English,
+            ClientLanguage.Korean);
+        var marker = rawMessage.DecodeAutoTranslateMarker(
+            ClientLanguage.English,
+            ClientLanguage.Korean);
+        var source = rawMessage.DecodeAutoTranslate(
+            ClientLanguage.English,
+            ClientLanguage.English,
+            ClientLanguage.Korean,
+            ClientLanguage.English);
+        var target = rawMessage.DecodeAutoTranslate(
+            ClientLanguage.Korean,
+            ClientLanguage.English,
+            ClientLanguage.Korean,
+            ClientLanguage.English);
+
+        Assert.True(markerCombined.HasAutoTranslate);
+        Assert.Equal(marker.DecodedChat.Line, markerCombined.DecodedChat.Line);
+        Assert.Equal(source.DecodedChat.Line, sourceCombined.DecodedChat.Line);
+        Assert.Equal(target.DecodedChat.Line, targetCombined.DecodedChat.Line);
+        Assert.Single(markerCombined.Blocks);
+    }
+
+    [Fact]
+    public void DecodeAutoTranslateAll_HandlesUnparseablePayloadWithoutThrowing()
+    {
+        var rawMessage = BuildSayMessage(CreateAutoTranslateBlock(1, 2, 3, 4, 5, 6, 7, 8, 9));
+
+        var (markerCombined, _, _) = rawMessage.DecodeAutoTranslateAll(
+            ClientLanguage.English,
+            ClientLanguage.Korean);
+
+        Assert.True(markerCombined.HasAutoTranslate);
+        var block = Assert.Single(markerCombined.Blocks);
+        Assert.False(block.SourceResolved);
+        Assert.False(block.TargetResolved);
+        Assert.Equal(AutoTranslateDictionary.FallbackText, block.TargetText);
+    }
+
     private static byte[] BuildSayMessage(params byte[][] bodyParts)
     {
         List<byte> bytes = [0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00];

@@ -16,11 +16,13 @@ namespace IronworksTranslator.Utils
 
         private IBrowser? browser;
         private IPage? webPage;
+        private readonly bool ownsBrowser;
         private readonly object lockObj = new();
         private int disposed;
 
-        private WebBrowser()
+        private WebBrowser(bool ownsBrowser)
         {
+            this.ownsBrowser = ownsBrowser;
         }
 
         public bool IsConnected =>
@@ -28,19 +30,47 @@ namespace IronworksTranslator.Utils
             && browser is { IsClosed: false }
             && webPage is { IsClosed: false };
 
-        public static async Task<WebBrowser> CreateAsync()
+        public static async Task<IBrowser> LaunchSharedBrowserAsync()
         {
-            var webBrowser = new WebBrowser();
+            // DefaultBuildId will be updated when upgrading the PuppeteerSharp.
+            await EnsureBrowserDownloadedTask.Value.ConfigureAwait(false);
+            return await Puppeteer.LaunchAsync(new LaunchOptions
+            {
+                Args = [
+                    "--js-flags=\"--max-old-space-size=128\"" // Limits memory usage to 128MB
+                ],
+            }).ConfigureAwait(false);
+        }
+
+        public static async Task<WebBrowser> CreateOnBrowserAsync(IBrowser sharedBrowser)
+        {
+            ArgumentNullException.ThrowIfNull(sharedBrowser);
+
+            var webBrowser = new WebBrowser(ownsBrowser: false)
+            {
+                browser = sharedBrowser,
+            };
             try
             {
-                // DefaultBuildId will be updated when upgrading the PuppeteerSharp.
-                await EnsureBrowserDownloadedTask.Value.ConfigureAwait(false);
-                webBrowser.browser = await Puppeteer.LaunchAsync(new LaunchOptions
-                {
-                    Args = [
-                        "--js-flags=\"--max-old-space-size=128\"" // Limits memory usage to 128MB
-                    ],
-                }).ConfigureAwait(false);
+                webBrowser.webPage = await sharedBrowser.NewPageAsync().ConfigureAwait(false);
+                // Never wait forever: a page that never settles must fail instead of hanging translation.
+                webBrowser.webPage.DefaultTimeout = (int)DefaultOperationTimeout.TotalMilliseconds;
+                webBrowser.webPage.DefaultNavigationTimeout = (int)DefaultOperationTimeout.TotalMilliseconds;
+                return webBrowser;
+            }
+            catch
+            {
+                webBrowser.Dispose();
+                throw;
+            }
+        }
+
+        public static async Task<WebBrowser> CreateAsync()
+        {
+            var webBrowser = new WebBrowser(ownsBrowser: true);
+            try
+            {
+                webBrowser.browser = await LaunchSharedBrowserAsync().ConfigureAwait(false);
                 webBrowser.webPage = await webBrowser.browser.NewPageAsync().ConfigureAwait(false);
                 // Never wait forever: a page that never settles must fail instead of hanging translation.
                 webBrowser.webPage.DefaultTimeout = (int)DefaultOperationTimeout.TotalMilliseconds;
@@ -67,12 +97,17 @@ namespace IronworksTranslator.Utils
             lock (lockObj)
             {
                 pageToDispose = webPage;
-                browserToDispose = browser;
+                browserToDispose = ownsBrowser ? browser : null;
                 webPage = null;
                 browser = null;
             }
 
             CloseWithTimeout(pageToDispose, browserToDispose);
+        }
+
+        public static void CloseBrowserWithTimeout(IBrowser? browserToDispose)
+        {
+            CloseWithTimeout(null, browserToDispose);
         }
 
         private static void CloseWithTimeout(IPage? pageToDispose, IBrowser? browserToDispose)

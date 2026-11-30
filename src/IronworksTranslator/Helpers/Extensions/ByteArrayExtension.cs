@@ -89,6 +89,61 @@ namespace IronworksTranslator.Helpers.Extensions
             return true;
         }
 
+        internal static (AutoTranslateDecodeResult Marker, AutoTranslateDecodeResult Source, AutoTranslateDecodeResult Target)
+            DecodeAutoTranslateAll(
+                this byte[] rawMessage,
+                ClientLanguage sourceLanguage,
+                ClientLanguage targetLanguage)
+        {
+            List<byte> markerBytes = new(rawMessage.Length);
+            List<byte>? sourceBytes = null;
+            List<byte>? targetBytes = null;
+            List<AutoTranslateBlock> blocks = [];
+
+            for (int i = 0; i < rawMessage.Length; i++)
+            {
+                if (!TryReadAutoTranslateBlock(rawMessage, i, out var payload, out var endIndex))
+                {
+                    var b = rawMessage[i];
+                    markerBytes.Add(b);
+                    sourceBytes?.Add(b);
+                    targetBytes?.Add(b);
+                    continue;
+                }
+
+                if (sourceBytes == null)
+                {
+                    sourceBytes = new List<byte>(rawMessage.Length);
+                    sourceBytes.AddRange(markerBytes);
+                    targetBytes = new List<byte>(rawMessage.Length);
+                    targetBytes.AddRange(markerBytes);
+                }
+
+                var block = CreateBlock(
+                    payload,
+                    sourceLanguage,
+                    targetLanguage,
+                    sourceLanguage,
+                    logUnsupportedPayload: true);
+                blocks.Add(block);
+
+                markerBytes.AddRange(Encoding.UTF8.GetBytes(block.MarkerText));
+                sourceBytes.AddRange(Encoding.UTF8.GetBytes(block.SourceText));
+                targetBytes!.AddRange(Encoding.UTF8.GetBytes(block.TargetText));
+                i = endIndex;
+            }
+
+            var markerResult = new AutoTranslateDecodeResult(ChatEntry.Process(markerBytes.ToArray()), blocks);
+            if (sourceBytes == null)
+            {
+                return (markerResult, markerResult, markerResult);
+            }
+
+            var sourceResult = new AutoTranslateDecodeResult(ChatEntry.Process(sourceBytes.ToArray()), blocks);
+            var targetResult = new AutoTranslateDecodeResult(ChatEntry.Process(targetBytes!.ToArray()), blocks);
+            return (markerResult, sourceResult, targetResult);
+        }
+
         private static AutoTranslateDecodeResult DecodeAutoTranslateInternal(
             byte[] rawMessage,
             Func<ulong, string> replacementResolver,
@@ -97,7 +152,7 @@ namespace IronworksTranslator.Helpers.Extensions
             ClientLanguage fallbackLanguage,
             bool logUnsupportedPayload)
         {
-            List<byte> rawResult = [];
+            List<byte> rawResult = new(rawMessage.Length);
             List<AutoTranslateBlock> blocks = [];
 
             for (int i = 0; i < rawMessage.Length; i++)
@@ -113,9 +168,13 @@ namespace IronworksTranslator.Helpers.Extensions
                     sourceLanguage,
                     targetLanguage,
                     fallbackLanguage,
-                    logUnsupportedPayload);
+                    logUnsupportedPayload,
+                    out var hasKey);
                 blocks.Add(block);
-                rawResult.AddRange(Encoding.UTF8.GetBytes(replacementResolver(block.PayloadKey)));
+                var replacement = hasKey
+                    ? replacementResolver(block.PayloadKey)
+                    : AutoTranslateDictionary.FallbackText;
+                rawResult.AddRange(Encoding.UTF8.GetBytes(replacement));
                 i = endIndex;
             }
 
@@ -170,10 +229,38 @@ namespace IronworksTranslator.Helpers.Extensions
             ClientLanguage fallbackLanguage,
             bool logUnsupportedPayload)
         {
-            var hasKey = TryGetAutoTranslatePayloadKey(payload, out var key);
-            if (!hasKey && logUnsupportedPayload)
+            return CreateBlock(
+                payload,
+                sourceLanguage,
+                targetLanguage,
+                fallbackLanguage,
+                logUnsupportedPayload,
+                out _);
+        }
+
+        private static AutoTranslateBlock CreateBlock(
+            byte[] payload,
+            ClientLanguage? sourceLanguage,
+            ClientLanguage? targetLanguage,
+            ClientLanguage fallbackLanguage,
+            bool logUnsupportedPayload,
+            out bool hasKey)
+        {
+            hasKey = TryGetAutoTranslatePayloadKey(payload, out var key);
+            if (!hasKey)
             {
-                Log.Warning("Unsupported auto-translate payload length: {Length}", payload.Length);
+                if (logUnsupportedPayload)
+                {
+                    Log.Warning("Unsupported auto-translate payload length: {Length}", payload.Length);
+                }
+
+                return new AutoTranslateBlock(
+                    0,
+                    AutoTranslateDictionary.FallbackText,
+                    AutoTranslateDictionary.FallbackText,
+                    AutoTranslateDictionary.FallbackText,
+                    false,
+                    false);
             }
 
             var sourceText = ResolveBlockText(key, sourceLanguage, fallbackLanguage, out var sourceResolved);

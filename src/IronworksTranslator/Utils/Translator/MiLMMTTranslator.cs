@@ -486,7 +486,7 @@ namespace IronworksTranslator.Utils.Translator
         {
             var sourceName = GetLanguageName(sourceLanguage);
             var targetName = GetLanguageName(targetLanguage);
-            var trimmed = text.Trim();
+            var trimmed = SanitizePromptText(text).Trim();
 
             var core =
                 $"Translate this from {sourceName} to {targetName}:\n" +
@@ -600,6 +600,25 @@ namespace IronworksTranslator.Utils.Translator
                 TranslationLanguageCode.Korean => "Korean",
                 _ => throw new ArgumentException($"Unsupported MiLMMT language: {language}", nameof(language)),
             };
+        }
+
+        internal static string SanitizePromptText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return string.Empty;
+            }
+
+            var sanitized = text;
+            foreach (var stop in StopTokens)
+            {
+                if (sanitized.Contains(stop, StringComparison.Ordinal))
+                {
+                    sanitized = sanitized.Replace(stop, string.Empty, StringComparison.Ordinal);
+                }
+            }
+
+            return sanitized;
         }
 
         internal static string StripStops(string text)
