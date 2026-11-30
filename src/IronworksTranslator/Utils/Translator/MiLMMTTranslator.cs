@@ -284,7 +284,7 @@ namespace IronworksTranslator.Utils.Translator
                 timeout.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds));
                 var activeSession = session!;
                 var rawOutput = await Task.Run(
-                    () => activeSession.Infer(prompt, maxTokens, timeout.Token),
+                    () => activeSession.Infer(prompt, maxTokens, timeout.Token, targetLanguage),
                     timeout.Token).ConfigureAwait(false);
 
                 var output = StripStops(rawOutput).Trim();

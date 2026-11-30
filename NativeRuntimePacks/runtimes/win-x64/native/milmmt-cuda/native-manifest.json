@@ -2,9 +2,9 @@
   "sourcePath": "D:\\tg-src-3f7c29d",
   "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
   "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
-  "patchPath": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-q5km\\llamasharp-0.27-milmmt-cuda-minimal-q5km.patch",
-  "patchSha256": "6c404e201eb997903d2a9b0b156363d9f6c988bc39780e921dc03f6bafd12534",
-  "cmakeSource": "D:\\tg-cuda-q5km-build\\source",
+  "patchPath": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase3\\llamasharp-0.27-milmmt-cuda-phase3.patch",
+  "patchSha256": "2deecfc605508cc4997de12e04c15948779d584fe5046204cedfe23bc5b5eb0d",
+  "cmakeSource": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase3\\prod-build\\source",
   "modelProfile": "milmmt-gemma3-q4km",
   "configuration": "Release",
   "cpuIsa": "avx2",
@@ -75,27 +75,27 @@
           {
             "target": "sm_120a",
             "capability": "120a",
-            "count": 61
+            "count": 62
           },
           {
             "target": "sm_61",
             "capability": "61",
-            "count": 61
+            "count": 62
           },
           {
             "target": "sm_75",
             "capability": "75",
-            "count": 61
+            "count": 62
           },
           {
             "target": "sm_86",
             "capability": "86",
-            "count": 61
+            "count": 62
           },
           {
             "target": "sm_89",
             "capability": "89",
-            "count": 61
+            "count": 62
           }
         ],
         "capabilities": [
@@ -111,7 +111,7 @@
           {
             "target": "sm_120",
             "capability": "120",
-            "count": 61
+            "count": 62
           }
         ],
         "capabilities": [
@@ -126,7 +126,7 @@
   },
   "cudaDependencyAudit": {
     "schemaVersion": 1,
-    "dll": "D:\\REPO\\google-translategemma-4b-it-compact\\artifacts\\native\\milmmt-cuda-min-win-x64-q5km-20261129\\ggml-cuda.dll",
+    "dll": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase3\\milmmt-cuda-prod\\ggml-cuda.dll",
     "dumpbinPath": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\dumpbin.exe",
     "dumpbinVersion": "Microsoft (R) COFF/PE Dumper Version 14.51.36260.0\r\nCopyright (C) Microsoft Corporation.  All rights reserved.",
     "dependencies": [
@@ -162,28 +162,28 @@
   "nativeLibraries": [
     {
       "name": "llama.dll",
-      "sha256": "a55fe8c84bbf0eda1cde1d45c8643d5d1e1f818f3a67ed082ed5dc8357145bc8",
-      "bytes": 2053632
+      "sha256": "16d15f03cf22791f9b48056927028778426f12e93c894cf5b3da238aa8fdfc5c",
+      "bytes": 2062336
     },
     {
       "name": "ggml.dll",
-      "sha256": "085218013dd92d53bab5a5beeeda27ecad8fbe0ef52364089aa6740929c05d18",
+      "sha256": "5b3e3f9a0b98a322dda623c0df2d944d01f6ad52f93540065495c92e5a44d584",
       "bytes": 67584
     },
     {
       "name": "ggml-base.dll",
-      "sha256": "097a385292e9c6fb158469e0b74bdbcd2e5caf8a6d2e88a2a736f76265035d84",
+      "sha256": "0b86ed450e19427b172b5fad0d2de3c079dad3b565d23a9969f52833927d6170",
       "bytes": 617472
     },
     {
       "name": "ggml-cpu.dll",
-      "sha256": "e1301402e39a935a9d9c8d421719536b1bd58dbc10eb57f7f79cc9f7fcf61180",
-      "bytes": 880640
+      "sha256": "144e49ec89af9b42890afa4ca5c06912cdc38384d88eda78071a88976bd5fbf5",
+      "bytes": 881152
     },
     {
       "name": "ggml-cuda.dll",
-      "sha256": "93ed59e41b59f182bdc7b1f90c76ec8529e72f32390b35835787c2e0158343b7",
-      "bytes": 31887360
+      "sha256": "d0b4f7abe98ca28644b98abc60e329f766d3217db38ff6d4235cca82019ec030",
+      "bytes": 32044032
     }
   ],
   "visibleDevices": "Use a CUDA device selected by the host runtime; do not claim a CUDA pass without strict probe/native log evidence."

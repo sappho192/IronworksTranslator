@@ -1,7 +1,9 @@
+using IronworksTranslator.Models.Enums;
 using LLama;
 using LLama.Common;
 using LLama.Native;
 using Serilog;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace IronworksTranslator.Utils.Translator
@@ -9,7 +11,8 @@ namespace IronworksTranslator.Utils.Translator
     /// <summary>
     /// Persistent single-sequence inference session that reuses a single <see cref="LLamaContext"/>,
     /// <see cref="LLamaBatch"/>, native sampler chain, and prefix KV cache across translation calls.
-    /// Avoiding per-request context recreation preserves CUDA graphs and Vulkan pipeline/descriptor state.
+    /// When the custom MiLMMT CUDA native runtime exports the fused GPU lm_head + greedy frequency-penalty
+    /// extension, decoding skips the 262k logits D2H copy and restricts lm_head rows to target-language scripts.
     /// </summary>
     internal sealed class MiLMMTInferenceSession : IDisposable
     {
@@ -24,12 +27,23 @@ namespace IronworksTranslator.Utils.Translator
         private readonly int contextSize;
         private readonly int batchSize;
         private readonly int stopScanWindow;
+
+        private readonly MiLMMTFastDecodeNative? fastDecode;
+        private readonly MiLMMTFrequencyPenaltyWindow? penaltyWindow;
+        private readonly MiLMMTActiveVocabSets? activeVocabSets;
+        private bool fastDecodeEnabled;
+        private readonly bool enableActiveVocab;
+        private int[]? activeRowsScratch;
+        private TranslationLanguageCode? lastUploadedTarget;
+        private bool lastUploadedDynamicRows;
         private bool disposed;
 
         internal MiLMMTInferenceSession(
             LLamaWeights weights,
             ModelParams modelParams,
-            IReadOnlyList<string> stopStrings)
+            IReadOnlyList<string> stopStrings,
+            bool enableFastDecode = true,
+            bool enableActiveVocab = true)
         {
             ArgumentNullException.ThrowIfNull(weights);
             ArgumentNullException.ThrowIfNull(modelParams);
@@ -37,6 +51,7 @@ namespace IronworksTranslator.Utils.Translator
 
             this.weights = weights;
             this.stopStrings = stopStrings;
+            this.enableActiveVocab = enableActiveVocab;
             contextSize = checked((int)(modelParams.ContextSize ?? 2048u));
             batchSize = Math.Max(1, checked((int)modelParams.BatchSize));
             stopScanWindow = ComputeStopScanWindow(stopStrings);
@@ -53,6 +68,28 @@ namespace IronworksTranslator.Utils.Translator
                 batch = new LLamaBatch();
                 decoder = new StreamingTokenDecoder(context);
                 stopTokenIds = ResolveStopTokenIds(context, stopStrings);
+
+                if (enableFastDecode && modelParams.GpuLayerCount > 0)
+                {
+                    var nativeExt = MiLMMTFastDecodeNative.TryBindLoadedLlama();
+                    if (nativeExt != null && nativeExt.EnableFastDecode(context.NativeHandle.DangerousGetHandle(), 1) != 0)
+                    {
+                        fastDecode = nativeExt;
+                        fastDecodeEnabled = true;
+                        penaltyWindow = new MiLMMTFrequencyPenaltyWindow(MiLMMTTranslator.DefaultPenaltyCount);
+                        if (enableActiveVocab)
+                        {
+                            activeVocabSets = MiLMMTActiveVocabSets.Build(context, weights);
+                        }
+
+                        Log.Information(
+                            "MiLMMT fused GPU lm_head + greedy sampler enabled (ActiveVocab={ActiveVocab}, KO={KoRows}, JA={JaRows}, Latin={LatinRows}).",
+                            enableActiveVocab,
+                            activeVocabSets?.KoreanRowCount ?? 0,
+                            activeVocabSets?.JapaneseRowCount ?? 0,
+                            activeVocabSets?.LatinRowCount ?? 0);
+                    }
+                }
             }
             catch
             {
@@ -62,7 +99,13 @@ namespace IronworksTranslator.Utils.Translator
             }
         }
 
-        internal string Infer(string prompt, int maxTokens, CancellationToken cancellationToken)
+        internal bool IsFastDecodeEnabled => fastDecodeEnabled;
+
+        internal string Infer(
+            string prompt,
+            int maxTokens,
+            CancellationToken cancellationToken,
+            TranslationLanguageCode? targetLanguage = null)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
 
@@ -75,7 +118,15 @@ namespace IronworksTranslator.Utils.Translator
 
             try
             {
-                sampler.Reset();
+                if (fastDecodeEnabled)
+                {
+                    penaltyWindow!.Reset();
+                }
+                else
+                {
+                    sampler.Reset();
+                }
+
                 decoder.Reset();
 
                 var promptTokens = context.Tokenize(prompt, addBos: true, special: true);
@@ -95,6 +146,11 @@ namespace IronworksTranslator.Utils.Translator
                         promptTokens.Length,
                         contextSize);
                     return string.Empty;
+                }
+
+                if (fastDecodeEnabled)
+                {
+                    ConfigureActiveVocabForRequest(targetLanguage, promptTokens);
                 }
 
                 var prefixLength = PreparePrefixKvCache(promptTokens);
@@ -134,12 +190,38 @@ namespace IronworksTranslator.Utils.Translator
                     pos += chunkLength;
                 }
 
+                Span<int> penIds = stackalloc int[MiLMMTTranslator.DefaultPenaltyCount];
+                Span<int> penCounts = stackalloc int[MiLMMTTranslator.DefaultPenaltyCount];
                 var generated = new StringBuilder(Math.Min(effectiveMaxTokens * 4, 1024));
+
                 for (var step = 0; step < effectiveMaxTokens; step++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    var token = sampler.Sample(context.NativeHandle, lastLogitIndex);
+                    LLamaToken token;
+                    if (fastDecodeEnabled)
+                    {
+                        var nPen = penaltyWindow!.BuildUniquePenalties(penIds, penCounts);
+                        var sampledId = fastDecode!.SampleGreedyFreqPenalty(
+                            context.NativeHandle.DangerousGetHandle(),
+                            penIds,
+                            penCounts,
+                            nPen,
+                            MiLMMTTranslator.DefaultFrequencyPenalty);
+                        if (sampledId < 0)
+                        {
+                            throw new InvalidOperationException(
+                                "MiLMMT fused GPU lm_head sampler returned an invalid token ID.");
+                        }
+
+                        token = (LLamaToken)sampledId;
+                        penaltyWindow.Accept(sampledId);
+                    }
+                    else
+                    {
+                        token = sampler.Sample(context.NativeHandle, lastLogitIndex);
+                    }
+
                     if (token.IsEndOfGeneration(weights.Vocab) || stopTokenIds.Contains(token))
                     {
                         break;
@@ -182,6 +264,53 @@ namespace IronworksTranslator.Utils.Translator
             {
                 InvalidateKvCache();
                 throw;
+            }
+        }
+
+        private void ConfigureActiveVocabForRequest(
+            TranslationLanguageCode? targetLanguage,
+            ReadOnlySpan<LLamaToken> promptTokens)
+        {
+            if (fastDecode == null)
+            {
+                return;
+            }
+
+            var ctxPtr = context.NativeHandle.DangerousGetHandle();
+            if (!enableActiveVocab || activeVocabSets == null || targetLanguage == null)
+            {
+                if (lastUploadedTarget != null || lastUploadedDynamicRows)
+                {
+                    fastDecode.ResetActiveVocab(ctxPtr);
+                    lastUploadedTarget = null;
+                    lastUploadedDynamicRows = false;
+                }
+
+                return;
+            }
+
+            var rows = activeVocabSets.GetActiveRowsForRequest(
+                targetLanguage.Value,
+                promptTokens,
+                ref activeRowsScratch,
+                out var hasDynamic);
+
+            if (!hasDynamic && !lastUploadedDynamicRows && lastUploadedTarget == targetLanguage)
+            {
+                return;
+            }
+
+            if (fastDecode.SetActiveVocab(ctxPtr, rows) != 0)
+            {
+                lastUploadedTarget = targetLanguage;
+                lastUploadedDynamicRows = hasDynamic;
+            }
+            else
+            {
+                Log.Warning("Failed to upload MiLMMT active vocab rows ({RowCount}); falling back to full vocabulary.", rows.Length);
+                fastDecode.ResetActiveVocab(ctxPtr);
+                lastUploadedTarget = null;
+                lastUploadedDynamicRows = false;
             }
         }
 
@@ -366,9 +495,108 @@ namespace IronworksTranslator.Utils.Translator
             }
 
             disposed = true;
+            fastDecodeEnabled = false;
             cachedTokens.Clear();
             sampler.Dispose();
             context.Dispose();
+        }
+
+        private sealed class MiLMMTFastDecodeNative
+        {
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+            private static extern nint GetModuleHandleW(string lpModuleName);
+
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+            private delegate int EnableFastDecodeFn(nint ctx, int enable);
+
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+            private delegate int SetActiveVocabRefFn(nint ctx, ref int tokenIds, int nTokens);
+
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+            private delegate int SetActiveVocabPtrFn(nint ctx, nint tokenIds, int nTokens);
+
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+            private delegate int SampleGreedyFreqPenaltyFn(
+                nint ctx,
+                ref int penaltyTokens,
+                ref int penaltyCounts,
+                int nPenalties,
+                float freqPenalty);
+
+            private readonly EnableFastDecodeFn enableFastDecode;
+            private readonly SetActiveVocabRefFn setActiveVocabRef;
+            private readonly SetActiveVocabPtrFn setActiveVocabPtr;
+            private readonly SampleGreedyFreqPenaltyFn sampleGreedyFreqPenalty;
+
+            private MiLMMTFastDecodeNative(
+                EnableFastDecodeFn enableFastDecode,
+                SetActiveVocabRefFn setActiveVocabRef,
+                SetActiveVocabPtrFn setActiveVocabPtr,
+                SampleGreedyFreqPenaltyFn sampleGreedyFreqPenalty)
+            {
+                this.enableFastDecode = enableFastDecode;
+                this.setActiveVocabRef = setActiveVocabRef;
+                this.setActiveVocabPtr = setActiveVocabPtr;
+                this.sampleGreedyFreqPenalty = sampleGreedyFreqPenalty;
+            }
+
+            internal static MiLMMTFastDecodeNative? TryBindLoadedLlama()
+            {
+                var module = GetModuleHandleW("llama.dll");
+                if (module == nint.Zero)
+                {
+                    return null;
+                }
+
+                if (!NativeLibrary.TryGetExport(module, "llama_milmmt_enable_fast_decode", out var pEnable)
+                    || !NativeLibrary.TryGetExport(module, "llama_milmmt_set_active_vocab", out var pSetVocab)
+                    || !NativeLibrary.TryGetExport(module, "llama_milmmt_sample_greedy_freq_penalty", out var pSample))
+                {
+                    return null;
+                }
+
+                return new MiLMMTFastDecodeNative(
+                    Marshal.GetDelegateForFunctionPointer<EnableFastDecodeFn>(pEnable),
+                    Marshal.GetDelegateForFunctionPointer<SetActiveVocabRefFn>(pSetVocab),
+                    Marshal.GetDelegateForFunctionPointer<SetActiveVocabPtrFn>(pSetVocab),
+                    Marshal.GetDelegateForFunctionPointer<SampleGreedyFreqPenaltyFn>(pSample));
+            }
+
+            internal int EnableFastDecode(nint ctx, int enable) => enableFastDecode(ctx, enable);
+
+            internal int ResetActiveVocab(nint ctx) => setActiveVocabPtr(ctx, nint.Zero, 0);
+
+            internal int SetActiveVocab(nint ctx, ReadOnlySpan<int> rows)
+            {
+                if (rows.IsEmpty)
+                {
+                    return setActiveVocabPtr(ctx, nint.Zero, 0);
+                }
+
+                return setActiveVocabRef(ctx, ref MemoryMarshal.GetReference(rows), rows.Length);
+            }
+
+            internal int SampleGreedyFreqPenalty(
+                nint ctx,
+                ReadOnlySpan<int> penaltyTokens,
+                ReadOnlySpan<int> penaltyCounts,
+                int nPenalties,
+                float freqPenalty)
+            {
+                var dummyId = 0;
+                var dummyCount = 0;
+                if (nPenalties <= 0 || penaltyTokens.IsEmpty || penaltyCounts.IsEmpty)
+                {
+                    return sampleGreedyFreqPenalty(ctx, ref dummyId, ref dummyCount, 0, freqPenalty);
+                }
+
+                return sampleGreedyFreqPenalty(
+                    ctx,
+                    ref MemoryMarshal.GetReference(penaltyTokens),
+                    ref MemoryMarshal.GetReference(penaltyCounts),
+                    nPenalties,
+                    freqPenalty);
+            }
         }
     }
 }

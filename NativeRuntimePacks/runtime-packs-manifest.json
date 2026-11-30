@@ -21,35 +21,35 @@
       "backend": "cuda",
       "relativeDirectory": "runtimes/win-x64/native/milmmt-cuda",
       "llamaLibrary": "llama.dll",
-      "nativeManifestSha256": "f91c3f5bd37543190952da75ab1cce072f2ab9f306b6040af56c015c7d5eb967",
+      "nativeManifestSha256": "1563129b9b71018fa0f32ed76e769046705ac71aa10cf17ce9092d9755dfc681",
       "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "runtimePrerequisite": "NVIDIA display driver (nvcuda.dll) and Microsoft Visual C++ v14 x64 Redistributable",
       "nativeLibraries": [
         {
           "name": "llama.dll",
-          "bytes": 2053632,
-          "sha256": "a55fe8c84bbf0eda1cde1d45c8643d5d1e1f818f3a67ed082ed5dc8357145bc8"
+          "bytes": 2062336,
+          "sha256": "16d15f03cf22791f9b48056927028778426f12e93c894cf5b3da238aa8fdfc5c"
         },
         {
           "name": "ggml.dll",
           "bytes": 67584,
-          "sha256": "085218013dd92d53bab5a5beeeda27ecad8fbe0ef52364089aa6740929c05d18"
+          "sha256": "5b3e3f9a0b98a322dda623c0df2d944d01f6ad52f93540065495c92e5a44d584"
         },
         {
           "name": "ggml-base.dll",
           "bytes": 617472,
-          "sha256": "097a385292e9c6fb158469e0b74bdbcd2e5caf8a6d2e88a2a736f76265035d84"
+          "sha256": "0b86ed450e19427b172b5fad0d2de3c079dad3b565d23a9969f52833927d6170"
         },
         {
           "name": "ggml-cpu.dll",
-          "bytes": 880640,
-          "sha256": "e1301402e39a935a9d9c8d421719536b1bd58dbc10eb57f7f79cc9f7fcf61180"
+          "bytes": 881152,
+          "sha256": "144e49ec89af9b42890afa4ca5c06912cdc38384d88eda78071a88976bd5fbf5"
         },
         {
           "name": "ggml-cuda.dll",
-          "bytes": 31887360,
-          "sha256": "93ed59e41b59f182bdc7b1f90c76ec8529e72f32390b35835787c2e0158343b7"
+          "bytes": 32044032,
+          "sha256": "d0b4f7abe98ca28644b98abc60e329f766d3217db38ff6d4235cca82019ec030"
         }
       ],
       "cuda": {

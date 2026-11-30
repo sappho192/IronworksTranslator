@@ -325,4 +325,68 @@ public class MiLMMTTranslatorTests
 
         Assert.Equal(expected, MiLMMTInferenceSession.ContainsStopSuffix(sb, stops, scanWindow: 32));
     }
+
+    [Fact]
+    public void FrequencyPenaltyWindow_TracksRollingWindowAndCountsDuplicates()
+    {
+        var window = new MiLMMTFrequencyPenaltyWindow(capacity: 4);
+        Span<int> ids = stackalloc int[4];
+        Span<int> counts = stackalloc int[4];
+
+        Assert.Equal(0, window.BuildUniquePenalties(ids, counts));
+
+        window.Accept(10);
+        window.Accept(20);
+        window.Accept(10);
+        window.Accept(30);
+        var n1 = window.BuildUniquePenalties(ids, counts);
+        Assert.Equal(3, n1);
+        Assert.Equal(2, counts[ids[..n1].IndexOf(10)]);
+        Assert.Equal(1, counts[ids[..n1].IndexOf(20)]);
+        Assert.Equal(1, counts[ids[..n1].IndexOf(30)]);
+
+        // Adding 5th token evicts the oldest token (10)
+        window.Accept(20);
+        var n2 = window.BuildUniquePenalties(ids, counts);
+        Assert.Equal(3, n2);
+        Assert.Equal(1, counts[ids[..n2].IndexOf(10)]);
+        Assert.Equal(2, counts[ids[..n2].IndexOf(20)]);
+
+        window.Reset();
+        Assert.Equal(0, window.BuildUniquePenalties(ids, counts));
+    }
+
+    [Theory]
+    [InlineData(1, "<eos>", true, true, true, true)]
+    [InlineData(200, "<0xEE>", true, true, true, true)]
+    [InlineData(10000, "<unused123>", false, false, false, false)]
+    [InlineData(50000, "\u2581안녕", false, true, false, false)]
+    [InlineData(60000, "\u2581こんにちは", false, false, true, false)]
+    [InlineData(70000, "\u2581踊り子", false, false, true, false)]
+    [InlineData(238763, "々", false, false, true, false)]
+    [InlineData(242282, "ﾝ", false, false, true, false)]
+    [InlineData(80000, "\u2581HQ", false, true, true, true)]
+    [InlineData(90000, "\u2581Eorzea", false, false, false, true)]
+    [InlineData(100000, "「", false, true, true, true)]
+    [InlineData(110000, "\u2581Привет", false, false, false, false)]
+    public void ActiveVocabClassifyPiece_RoutesScriptsToExpectedTargetSets(
+        int tokenId,
+        string piece,
+        bool isBaseSpecial,
+        bool expectedKorean,
+        bool expectedJapanese,
+        bool expectedLatin)
+    {
+        MiLMMTActiveVocabSets.ClassifyPiece(
+            tokenId,
+            piece,
+            isBaseSpecial,
+            out var inKorean,
+            out var inJapanese,
+            out var inLatin);
+
+        Assert.Equal(expectedKorean, inKorean);
+        Assert.Equal(expectedJapanese, inJapanese);
+        Assert.Equal(expectedLatin, inLatin);
+    }
 }
