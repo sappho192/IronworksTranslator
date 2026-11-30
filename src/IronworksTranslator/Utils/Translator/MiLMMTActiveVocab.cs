@@ -76,19 +76,24 @@ namespace IronworksTranslator.Utils.Translator
 
     /// <summary>
     /// Pre-classified per-target-language active row tables for Gemma 3's 262k lm_head matrix.
-    /// Restricting lm_head rows to target-language scripts + ASCII/symbols/control/byte-fallback
-    /// plus ASCII/Latin prompt tokens dramatically cuts VRAM read traffic without modifying GGUF files.
+    /// Restricting lm_head rows to target-language scripts + emoji/kaomoji/symbols/control/byte-fallback
+    /// + high-frequency ASCII words plus safe prompt-token pass-through cuts VRAM read traffic
+    /// without modifying GGUF files or breaking emoji/brand-word/kaomoji outputs.
     /// </summary>
     internal sealed class MiLMMTActiveVocabSets
     {
         private const int BaseSpecialAndByteLimit = 512;
+        internal const int CommonAsciiTokenIdCutoff = 80000;
 
         private readonly int[] koreanBaseRows;
         private readonly int[] japaneseBaseRows;
         private readonly int[] latinBaseRows;
         private readonly bool[] isKoreanBase;
         private readonly bool[] isJapaneseBase;
-        private readonly bool[] isLatinSafe;
+        private readonly bool[] isLatinBase;
+        private readonly bool[] isUnused;
+        private readonly bool[] hasHangulScript;
+        private readonly bool[] hasJapaneseScript;
         private readonly int vocabSize;
 
         private MiLMMTActiveVocabSets(
@@ -98,7 +103,10 @@ namespace IronworksTranslator.Utils.Translator
             int[] latinBaseRows,
             bool[] isKoreanBase,
             bool[] isJapaneseBase,
-            bool[] isLatinSafe)
+            bool[] isLatinBase,
+            bool[] isUnused,
+            bool[] hasHangulScript,
+            bool[] hasJapaneseScript)
         {
             this.vocabSize = vocabSize;
             this.koreanBaseRows = koreanBaseRows;
@@ -106,7 +114,10 @@ namespace IronworksTranslator.Utils.Translator
             this.latinBaseRows = latinBaseRows;
             this.isKoreanBase = isKoreanBase;
             this.isJapaneseBase = isJapaneseBase;
-            this.isLatinSafe = isLatinSafe;
+            this.isLatinBase = isLatinBase;
+            this.isUnused = isUnused;
+            this.hasHangulScript = hasHangulScript;
+            this.hasJapaneseScript = hasJapaneseScript;
         }
 
         internal int KoreanRowCount => koreanBaseRows.Length;
@@ -120,12 +131,15 @@ namespace IronworksTranslator.Utils.Translator
 
             var vocab = weights.Vocab;
             var vocabCount = vocab.Count;
-            var koRows = new List<int>(32768);
-            var jaRows = new List<int>(52000);
-            var latinRows = new List<int>(165000);
+            var koRows = new List<int>(72000);
+            var jaRows = new List<int>(92000);
+            var latinRows = new List<int>(172000);
             var koMask = new bool[vocabCount];
             var jaMask = new bool[vocabCount];
-            var latinSafeMask = new bool[vocabCount];
+            var latinMask = new bool[vocabCount];
+            var unusedMask = new bool[vocabCount];
+            var hangulMask = new bool[vocabCount];
+            var japaneseScriptMask = new bool[vocabCount];
 
             Span<byte> pieceBytes = stackalloc byte[512];
             for (var id = 0; id < vocabCount; id++)
@@ -154,7 +168,25 @@ namespace IronworksTranslator.Utils.Translator
                     isBaseSpecial,
                     out var inKorean,
                     out var inJapanese,
-                    out var inLatin);
+                    out var inLatin,
+                    out var isUnusedToken,
+                    out var containsHangul,
+                    out var containsJapaneseScript);
+
+                if (isUnusedToken)
+                {
+                    unusedMask[id] = true;
+                }
+
+                if (containsHangul)
+                {
+                    hangulMask[id] = true;
+                }
+
+                if (containsJapaneseScript)
+                {
+                    japaneseScriptMask[id] = true;
+                }
 
                 if (inKorean)
                 {
@@ -171,7 +203,7 @@ namespace IronworksTranslator.Utils.Translator
                 if (inLatin)
                 {
                     latinRows.Add(id);
-                    latinSafeMask[id] = true;
+                    latinMask[id] = true;
                 }
             }
 
@@ -182,7 +214,10 @@ namespace IronworksTranslator.Utils.Translator
                 latinRows.ToArray(),
                 koMask,
                 jaMask,
-                latinSafeMask);
+                latinMask,
+                unusedMask,
+                hangulMask,
+                japaneseScriptMask);
         }
 
         internal static void ClassifyPiece(
@@ -193,27 +228,58 @@ namespace IronworksTranslator.Utils.Translator
             out bool inJapanese,
             out bool inLatin)
         {
+            ClassifyPiece(
+                tokenId,
+                piece,
+                isBaseSpecial,
+                out inKorean,
+                out inJapanese,
+                out inLatin,
+                out _,
+                out _,
+                out _);
+        }
+
+        internal static void ClassifyPiece(
+            int tokenId,
+            string piece,
+            bool isBaseSpecial,
+            out bool inKorean,
+            out bool inJapanese,
+            out bool inLatin,
+            out bool isUnusedToken,
+            out bool containsHangul,
+            out bool containsJapaneseScript)
+        {
             if (piece.StartsWith("<unused", StringComparison.Ordinal))
             {
                 inKorean = false;
                 inJapanese = false;
                 inLatin = false;
+                isUnusedToken = true;
+                containsHangul = false;
+                containsJapaneseScript = false;
                 return;
             }
+
+            isUnusedToken = false;
 
             if (isBaseSpecial)
             {
                 inKorean = true;
                 inJapanese = true;
                 inLatin = true;
+                containsHangul = false;
+                containsJapaneseScript = false;
                 return;
             }
 
-            // Strip SentencePiece leading/internal space marker (U+2581) and ASCII spaces for script analysis.
+            // Strip SentencePiece leading/internal space marker (U+2581) for script analysis.
             var strippedLen = 0;
             var hasHangul = false;
             var hasKana = false;
             var hasCjk = false;
+            var hasEmojiOrPictograph = false;
             var allSymOrNum = true;
             var allAscii = true;
             var allLatinSafe = true;
@@ -231,15 +297,28 @@ namespace IronworksTranslator.Utils.Translator
                 strippedLen++;
                 var cp = (int)ch;
 
+                // UTF-16 surrogates (U+10000+ astral planes: emojis, pictographs, dingbats) plus
+                // variation selectors (FE00..FE0F), ZWJ (200D), keycap combiner (20E3), and kaomoji glyphs.
+                var isEmojiOrKaomoji = char.IsSurrogate(ch)
+                    || (cp >= 0x2600 && cp <= 0x27BF)
+                    || (cp >= 0xFE00 && cp <= 0xFE0F)
+                    || cp == 0x200D
+                    || cp == 0x20E3
+                    || cp == 0x30FB // katakana middle dot used heavily in kaomoji (´・ω・｀)
+                    || cp == 0xFF9E // halfwidth voiced sound mark
+                    || cp == 0xFF9F // halfwidth semi-voiced mark (ﾟ∀ﾟ)
+                    || (cp >= 0x0250 && cp <= 0x02AF); // IPA extensions used in kaomoji (ʕ•ᴥ•ʔ)
+
                 var isAscii = cp <= 0x007F;
                 var isLatinExt = cp <= 0x024F || (cp >= 0x1E00 && cp <= 0x1EFF);
                 var isGreek = cp >= 0x0370 && cp <= 0x03FF;
                 var isHangul = (cp >= 0xAC00 && cp <= 0xD7AF)
                     || (cp >= 0x3130 && cp <= 0x318F)
                     || (cp >= 0x1100 && cp <= 0x11FF);
-                var isKana = (cp >= 0x3040 && cp <= 0x30FF)
-                    || (cp >= 0x31F0 && cp <= 0x31FF)
-                    || (cp >= 0xFF66 && cp <= 0xFF9F);
+                var isKana = !isEmojiOrKaomoji
+                    && ((cp >= 0x3040 && cp <= 0x30FF)
+                        || (cp >= 0x31F0 && cp <= 0x31FF)
+                        || (cp >= 0xFF66 && cp <= 0xFF9F));
                 var isCjk = (cp >= 0x3005 && cp <= 0x3007)
                     || (cp >= 0x3031 && cp <= 0x303F)
                     || (cp >= 0x3200 && cp <= 0x33FF)
@@ -248,9 +327,15 @@ namespace IronworksTranslator.Utils.Translator
                     || (cp >= 0xF900 && cp <= 0xFAFF);
                 var isPunctSym = !isKana
                     && !isCjk
-                    && ((cp >= 0x2000 && cp <= 0x27BF)
+                    && (isEmojiOrKaomoji
+                        || (cp >= 0x2000 && cp <= 0x27BF)
                         || (cp >= 0x3000 && cp <= 0x303F)
                         || (cp >= 0xFF00 && cp <= 0xFFEF));
+
+                if (isEmojiOrKaomoji)
+                {
+                    hasEmojiOrPictograph = true;
+                }
 
                 if (isHangul)
                 {
@@ -272,7 +357,7 @@ namespace IronworksTranslator.Utils.Translator
                     allAscii = false;
                 }
 
-                if (char.IsLetter(ch) || !(isLatinExt || isPunctSym || isGreek))
+                if ((!isEmojiOrKaomoji && char.IsLetter(ch)) || !(isLatinExt || isPunctSym || isGreek))
                 {
                     allSymOrNum = false;
                 }
@@ -293,6 +378,9 @@ namespace IronworksTranslator.Utils.Translator
                 }
             }
 
+            containsHangul = hasHangul;
+            containsJapaneseScript = hasKana || hasCjk;
+
             if (strippedLen == 0)
             {
                 inKorean = true;
@@ -301,13 +389,17 @@ namespace IronworksTranslator.Utils.Translator
                 return;
             }
 
+            var isCommonAscii = allAscii && (strippedLen <= 3 || tokenId < CommonAsciiTokenIdCutoff);
+
             inKorean = (hasHangul && allKoreanSafe)
                 || allSymOrNum
-                || (allAscii && strippedLen <= 3);
+                || hasEmojiOrPictograph && allKoreanSafe
+                || isCommonAscii;
 
             inJapanese = ((hasKana || hasCjk) && allJapaneseSafe)
                 || allSymOrNum
-                || (allAscii && strippedLen <= 3);
+                || hasEmojiOrPictograph && allJapaneseSafe
+                || isCommonAscii;
 
             inLatin = allLatinSafe;
         }
@@ -318,51 +410,20 @@ namespace IronworksTranslator.Utils.Translator
             ref int[]? scratchBuffer,
             out bool hasDynamicAdditions)
         {
-            int[] baseRows;
-            bool[]? baseMask;
+            ResolveTargetTables(targetLanguage, out var baseRows, out var baseMask);
 
-            switch (targetLanguage)
-            {
-                case TranslationLanguageCode.Korean:
-                    baseRows = koreanBaseRows;
-                    baseMask = isKoreanBase;
-                    break;
-                case TranslationLanguageCode.Japanese:
-                    baseRows = japaneseBaseRows;
-                    baseMask = isJapaneseBase;
-                    break;
-                default:
-                    hasDynamicAdditions = false;
-                    return latinBaseRows;
-            }
-
-            // Collect any ASCII/Latin tokens appearing in the prompt that are not in the base set
-            // so English proper nouns, abbreviations, or glossary targets can be copied verbatim.
             Span<int> extra = stackalloc int[256];
             var extraCount = 0;
 
             for (var i = 0; i < promptTokens.Length; i++)
             {
                 var id = (int)promptTokens[i];
-                if ((uint)id >= (uint)vocabSize || baseMask[id] || !isLatinSafe[id])
+                if (!CanPassThroughPromptToken(id, targetLanguage, baseMask))
                 {
                     continue;
                 }
 
-                var dup = false;
-                for (var j = 0; j < extraCount; j++)
-                {
-                    if (extra[j] == id)
-                    {
-                        dup = true;
-                        break;
-                    }
-                }
-
-                if (!dup && extraCount < extra.Length)
-                {
-                    extra[extraCount++] = id;
-                }
+                AppendUnique(extra, ref extraCount, id);
             }
 
             if (extraCount == 0)
@@ -389,23 +450,7 @@ namespace IronworksTranslator.Utils.Translator
             ref int[]? scratchBuffer,
             out bool hasDynamicAdditions)
         {
-            int[] baseRows;
-            bool[]? baseMask;
-
-            switch (targetLanguage)
-            {
-                case TranslationLanguageCode.Korean:
-                    baseRows = koreanBaseRows;
-                    baseMask = isKoreanBase;
-                    break;
-                case TranslationLanguageCode.Japanese:
-                    baseRows = japaneseBaseRows;
-                    baseMask = isJapaneseBase;
-                    break;
-                default:
-                    hasDynamicAdditions = false;
-                    return latinBaseRows;
-            }
+            ResolveTargetTables(targetLanguage, out var baseRows, out var baseMask);
 
             Span<int> extra = stackalloc int[512];
             var extraCount = 0;
@@ -416,25 +461,12 @@ namespace IronworksTranslator.Utils.Translator
                 for (var i = 0; i < tokens.Length; i++)
                 {
                     var id = (int)tokens[i];
-                    if ((uint)id >= (uint)vocabSize || baseMask[id] || !isLatinSafe[id])
+                    if (!CanPassThroughPromptToken(id, targetLanguage, baseMask))
                     {
                         continue;
                     }
 
-                    var dup = false;
-                    for (var j = 0; j < extraCount; j++)
-                    {
-                        if (extra[j] == id)
-                        {
-                            dup = true;
-                            break;
-                        }
-                    }
-
-                    if (!dup && extraCount < extra.Length)
-                    {
-                        extra[extraCount++] = id;
-                    }
+                    AppendUnique(extra, ref extraCount, id);
                 }
             }
 
@@ -454,6 +486,67 @@ namespace IronworksTranslator.Utils.Translator
             baseRows.AsSpan().CopyTo(scratchBuffer);
             extra[..extraCount].CopyTo(scratchBuffer.AsSpan(baseRows.Length));
             return scratchBuffer.AsSpan(0, totalLen);
+        }
+
+        private void ResolveTargetTables(
+            TranslationLanguageCode targetLanguage,
+            out int[] baseRows,
+            out bool[] baseMask)
+        {
+            switch (targetLanguage)
+            {
+                case TranslationLanguageCode.Korean:
+                    baseRows = koreanBaseRows;
+                    baseMask = isKoreanBase;
+                    break;
+                case TranslationLanguageCode.Japanese:
+                    baseRows = japaneseBaseRows;
+                    baseMask = isJapaneseBase;
+                    break;
+                default:
+                    baseRows = latinBaseRows;
+                    baseMask = isLatinBase;
+                    break;
+            }
+        }
+
+        private bool CanPassThroughPromptToken(int id, TranslationLanguageCode targetLanguage, bool[] baseMask)
+        {
+            if ((uint)id >= (uint)vocabSize || baseMask[id] || isUnused[id])
+            {
+                return false;
+            }
+
+            // Allow verbatim copy of any non-target-conflict prompt token (e.g. brand words,
+            // URLs, Cyrillic/foreign proper nouns, rare symbols), while blocking source-script
+            // leakage from Hangul/Kana/CJK when translating into a different script.
+            if (targetLanguage != TranslationLanguageCode.Korean && hasHangulScript[id])
+            {
+                return false;
+            }
+
+            if (targetLanguage != TranslationLanguageCode.Japanese && hasJapaneseScript[id])
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private static void AppendUnique(Span<int> buffer, ref int count, int value)
+        {
+            for (var j = 0; j < count; j++)
+            {
+                if (buffer[j] == value)
+                {
+                    return;
+                }
+            }
+
+            if (count < buffer.Length)
+            {
+                buffer[count++] = value;
+            }
         }
     }
 }
