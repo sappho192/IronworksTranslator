@@ -34,6 +34,7 @@ namespace IronworksTranslator.Views.Pages
         private readonly DispatcherTimer resourceTimer;
         private bool _isResourcePollingActive;
         private bool _isResourceSnapshotInProgress;
+        private bool _hasCheckedInitialLocalModel;
         private long _resourcePollingGeneration;
 
         public SettingsPage(SettingsViewModel viewModel)
@@ -43,16 +44,9 @@ namespace IronworksTranslator.Views.Pages
 
             InitializeComponent();
             _isInitialized = true;
-            ViewModel.CheckPartyFieldIntegrity();
-            ViewModel.CheckCommunityIntegrity();
-            ViewModel.CheckLinkShellIntegrity();
-            ViewModel.CheckCwLinkShellIntegrity();
-            ViewModel.CheckSystemIntegrity();
             _previousLocalModelDevicePriority = ViewModel.LocalModelDevicePriority;
             InitializeLastAvailableMiLMMTProfile();
             UpdateTranslatorTooltip(ViewModel.TranslatorEngine);
-            _lastAcceptedTranslatorEngine = ViewModel.TranslatorEngine;
-            EnsureLocalTranslatorModelReady(ViewModel.TranslatorEngine, cbTranslator, allowTemporaryFallback: true);
             _lastAcceptedTranslatorEngine = ViewModel.TranslatorEngine;
 
             resourceTimer = new DispatcherTimer
@@ -66,244 +60,46 @@ namespace IronworksTranslator.Views.Pages
 
         private void ChatFontSize_ValueChanged(object sender, RoutedEventArgs e)
         {
-            var numberBox = sender as NumberBox;
+            if (!_isInitialized || sender is not NumberBox numberBox) return;
             numberBox.Value ??= IronworksSettings.Instance.ChatUiSettings.ChatboxFontSize;
 
-            // Immediately update the settings to prevent race condition with new messages
-            IronworksSettings.Instance.ChatUiSettings.ChatboxFontSize = (int)numberBox.Value;
-
             var chatWindowViewModel = App.GetService<ChatWindowViewModel>();
-            chatWindowViewModel.ChangeChatFontSize((int)numberBox.Value);
+            chatWindowViewModel?.ChangeChatFontSize((int)numberBox.Value);
         }
 
         private void nbDialogueFontSize_ValueChanged(object sender, RoutedEventArgs e)
         {
-            var numberBox = sender as NumberBox;
+            if (!_isInitialized || sender is not NumberBox numberBox) return;
             numberBox.Value ??= IronworksSettings.Instance.ChatUiSettings.DialogueFontSize;
 
-            // Immediately update the settings to prevent race condition with new messages
-            IronworksSettings.Instance.ChatUiSettings.DialogueFontSize = (int)numberBox.Value;
-
             var dialogueWindow = App.GetService<DialogueWindow>();
-            dialogueWindow.ChangeDialogueFontSize((int)numberBox.Value);
-            //dialogueWindowViewModel.ChangeChatFontSize((int)numberBox.Value);
+            dialogueWindow?.ChangeDialogueFontSize((int)numberBox.Value);
         }
 
         private void ChatMargin_ValueChanged(object sender, RoutedEventArgs e)
         {
-            var numberBox = sender as NumberBox;
+            if (!_isInitialized || sender is not NumberBox numberBox) return;
             numberBox.Value ??= IronworksSettings.Instance.ChatUiSettings.ChatMargin;
 
-            // Immediately update the settings to prevent race condition with new messages
-            IronworksSettings.Instance.ChatUiSettings.ChatMargin = (int)numberBox.Value;
-
             var chatWindowViewModel = App.GetService<ChatWindowViewModel>();
-            chatWindowViewModel.ChangeChatMargin((int)numberBox.Value);
+            chatWindowViewModel?.ChangeChatMargin((int)numberBox.Value);
         }
 
         private void ChatFontFamily_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (!_isInitialized) return;
             var comboBox = sender as ComboBox;
+            if (comboBox == null) return;
             if (comboBox.SelectedItem == null)
             {
                 comboBox.SelectedItem = IronworksSettings.Instance.ChatUiSettings.Font;
             }
 
-            // Immediately update the settings to prevent race condition with new messages
-            IronworksSettings.Instance.ChatUiSettings.Font = (string)comboBox.SelectedValue;
-
-            var chatWindowViewModel = App.GetService<ChatWindowViewModel>();
-            chatWindowViewModel.ChangeChatFontFamily((string)comboBox.SelectedValue);
-        }
-
-        private void GroupPartyFieldComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
-        {
-            if (!_isInitialized) return;
-            var comboBox = sender as ComboBox;
-            var index = comboBox.SelectedIndex;
-            cbEcho.SelectedIndex = index;
-            cbSay.SelectedIndex = index;
-            cbYell.SelectedIndex = index;
-            cbShout.SelectedIndex = index;
-            cbTell.SelectedIndex = index;
-            cbParty.SelectedIndex = index;
-            cbAlliance.SelectedIndex = index;
-            cbEmote.SelectedIndex = index;
-            cbEmoteCustom.SelectedIndex = index;
-        }
-
-        private void GroupLinkShellComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isInitialized) return;
-            var comboBox = sender as ComboBox;
-            var index = comboBox.SelectedIndex;
-
-            cbLinkshell1.SelectedIndex = index;
-            cbLinkshell2.SelectedIndex = index;
-            cbLinkshell3.SelectedIndex = index;
-            cbLinkshell4.SelectedIndex = index;
-            cbLinkshell5.SelectedIndex = index;
-            cbLinkshell6.SelectedIndex = index;
-            cbLinkshell7.SelectedIndex = index;
-            cbLinkshell8.SelectedIndex = index;
-        }
-
-        private void GroupCommunityComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isInitialized) return;
-            var comboBox = sender as ComboBox;
-            var index = comboBox.SelectedIndex;
-
-            cbFreecompany.SelectedIndex = index;
-            cbNovice.SelectedIndex = index;
-        }
-
-        private void GroupCwLinkShellComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isInitialized) return;
-            var comboBox = sender as ComboBox;
-            var index = comboBox.SelectedIndex;
-
-            cbCwLinkshell1.SelectedIndex = index;
-            cbCwLinkshell2.SelectedIndex = index;
-            cbCwLinkshell3.SelectedIndex = index;
-            cbCwLinkshell4.SelectedIndex = index;
-            cbCwLinkshell5.SelectedIndex = index;
-            cbCwLinkshell6.SelectedIndex = index;
-            cbCwLinkshell7.SelectedIndex = index;
-            cbCwLinkshell8.SelectedIndex = index;
-        }
-
-        private void GroupSystemComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isInitialized) return;
-            var comboBox = sender as ComboBox;
-            var index = comboBox.SelectedIndex;
-
-            cbGameNotice.SelectedIndex = index;
-            cbGameSystem.SelectedIndex = index;
-            cbGameError.SelectedIndex = index;
-            cbNpcDialog.SelectedIndex = index;
-            cbNpcAnnounce.SelectedIndex = index;
-            cbBossQuotes.SelectedIndex = index;
-            cbRecruitment.SelectedIndex = index;
-            cbGather.SelectedIndex = index;
-            cbMarketSold.SelectedIndex = index;
-            cbGilReceive.SelectedIndex = index;
-        }
-
-        private void GroupPartyFieldOnButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowEcho.IsChecked = true;
-            tsShowSay.IsChecked = true;
-            tsShowYell.IsChecked = true;
-            tsShowShout.IsChecked = true;
-            tsShowTell.IsChecked = true;
-            tsShowParty.IsChecked = true;
-            tsShowAlliance.IsChecked = true;
-            tsShowEmote.IsChecked = true;
-            tsShowEmoteCustom.IsChecked = true;
-        }
-
-        private void GroupPartyFieldOffButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowEcho.IsChecked = false;
-            tsShowSay.IsChecked = false;
-            tsShowYell.IsChecked = false;
-            tsShowShout.IsChecked = false;
-            tsShowTell.IsChecked = false;
-            tsShowParty.IsChecked = false;
-            tsShowAlliance.IsChecked = false;
-            tsShowEmote.IsChecked = false;
-            tsShowEmoteCustom.IsChecked = false;
-        }
-
-        private void GroupCommunityOnButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowNovice.IsChecked = true;
-            tsShowFreecompany.IsChecked = true;
-        }
-
-        private void GroupCommunityOffButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowNovice.IsChecked = false;
-            tsShowFreecompany.IsChecked = false;
-        }
-
-        private void GroupLinkshellOnButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowLinkshell1.IsChecked = true;
-            tsShowLinkshell2.IsChecked = true;
-            tsShowLinkshell3.IsChecked = true;
-            tsShowLinkshell4.IsChecked = true;
-            tsShowLinkshell5.IsChecked = true;
-            tsShowLinkshell6.IsChecked = true;
-            tsShowLinkshell7.IsChecked = true;
-            tsShowLinkshell8.IsChecked = true;
-        }
-
-        private void GroupLinkshellOffButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowLinkshell1.IsChecked = false;
-            tsShowLinkshell2.IsChecked = false;
-            tsShowLinkshell3.IsChecked = false;
-            tsShowLinkshell4.IsChecked = false;
-            tsShowLinkshell5.IsChecked = false;
-            tsShowLinkshell6.IsChecked = false;
-            tsShowLinkshell7.IsChecked = false;
-            tsShowLinkshell8.IsChecked = false;
-        }
-
-        private void GroupCWLinkshellOnButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowCwLinkshell1.IsChecked = true;
-            tsShowCwLinkshell2.IsChecked = true;
-            tsShowCwLinkshell3.IsChecked = true;
-            tsShowCwLinkshell4.IsChecked = true;
-            tsShowCwLinkshell5.IsChecked = true;
-            tsShowCwLinkshell6.IsChecked = true;
-            tsShowCwLinkshell7.IsChecked = true;
-            tsShowCwLinkshell8.IsChecked = true;
-        }
-
-        private void GroupCWLinkshellOffButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowCwLinkshell1.IsChecked = false;
-            tsShowCwLinkshell2.IsChecked = false;
-            tsShowCwLinkshell3.IsChecked = false;
-            tsShowCwLinkshell4.IsChecked = false;
-            tsShowCwLinkshell5.IsChecked = false;
-            tsShowCwLinkshell6.IsChecked = false;
-            tsShowCwLinkshell7.IsChecked = false;
-            tsShowCwLinkshell8.IsChecked = false;
-        }
-
-        private void GroupSystemOnButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowGameNotice.IsChecked = true;
-            tsShowGameSystem.IsChecked = true;
-            tsShowGameError.IsChecked = true;
-            tsShowNpcDialog.IsChecked = true;
-            tsShowNpcAnnounce.IsChecked = true;
-            tsShowBossQuotes.IsChecked = true;
-            tsShowRecruitment.IsChecked = true;
-            tsShowGather.IsChecked = true;
-            tsShowMarketSold.IsChecked = true;
-            tsShowGilReceive.IsChecked = true;
-        }
-
-        private void GroupSystemOffButton_Click(object sender, RoutedEventArgs e)
-        {
-            tsShowGameNotice.IsChecked = false;
-            tsShowGameSystem.IsChecked = false;
-            tsShowGameError.IsChecked = false;
-            tsShowNpcDialog.IsChecked = false;
-            tsShowNpcAnnounce.IsChecked = false;
-            tsShowBossQuotes.IsChecked = false;
-            tsShowRecruitment.IsChecked = false;
-            tsShowGather.IsChecked = false;
-            tsShowMarketSold.IsChecked = false;
-            tsShowGilReceive.IsChecked = false;
+            if (comboBox.SelectedValue is string fontFamily)
+            {
+                var chatWindowViewModel = App.GetService<ChatWindowViewModel>();
+                chatWindowViewModel?.ChangeChatFontFamily(fontFamily);
+            }
         }
 
         private void DeepLAPIListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -508,7 +304,7 @@ namespace IronworksTranslator.Views.Pages
             try
             {
                 var translator = App.GetService<MiLMMTTranslator>();
-                await StartupMiLMMTUpgradePrompt.DeleteModelFileAsync(
+                await MiLMMTModelStorageService.DeleteModelFileAsync(
                     profile,
                     path => translator != null
                         ? translator.UnloadModelIfLoadedAsync(path)
@@ -605,41 +401,38 @@ namespace IronworksTranslator.Views.Pages
 
         private async Task OfferLegacyMiLMMTCleanupAsync()
         {
-            await StartupMiLMMTUpgradePrompt.PromptLegacyCleanupIfNeededAsync(
-                profile => File.Exists(profile.FilePath),
-                (legacyProfiles, totalBytes) =>
-                {
-                    var result = ShowMiLMMTModelMessageBox(
-                        string.Format(
-                            Localizer.GetString("milmmt.upgrade.cleanup.description"),
-                            legacyProfiles.Count,
-                            totalBytes / 1024d / 1024d / 1024d),
-                        Localizer.GetString("milmmt.upgrade.cleanup.title"),
-                        System.Windows.MessageBoxButton.YesNo,
-                        System.Windows.MessageBoxImage.Question);
-                    return Task.FromResult(result == System.Windows.MessageBoxResult.Yes);
-                },
-                async legacyProfiles =>
-                {
-                    var translator = App.GetService<MiLMMTTranslator>();
-                    foreach (var legacyProfile in legacyProfiles)
+            try
+            {
+                await StartupMiLMMTUpgradePrompt.PromptLegacyCleanupIfNeededAsync(
+                    profile => File.Exists(profile.FilePath),
+                    (legacyProfiles, totalBytes) =>
                     {
-                        try
-                        {
-                            await StartupMiLMMTUpgradePrompt.DeleteModelFileAsync(
-                                legacyProfile,
-                                path => translator != null
-                                    ? translator.UnloadModelIfLoadedAsync(path)
-                                    : Task.CompletedTask);
-                        }
-                        catch (Exception ex)
-                        {
-                            Serilog.Log.Warning(ex, "Failed to delete legacy MiLMMT model file {ModelPath}.", legacyProfile.FilePath);
-                        }
-                    }
+                        var result = ShowMiLMMTModelMessageBox(
+                            string.Format(
+                                Localizer.GetString("milmmt.upgrade.cleanup.description"),
+                                legacyProfiles.Count,
+                                totalBytes / 1024d / 1024d / 1024d),
+                            Localizer.GetString("milmmt.upgrade.cleanup.title"),
+                            System.Windows.MessageBoxButton.YesNo,
+                            System.Windows.MessageBoxImage.Question);
+                        return Task.FromResult(result == System.Windows.MessageBoxResult.Yes);
+                    },
+                    async legacyProfiles =>
+                    {
+                        var translator = App.GetService<MiLMMTTranslator>();
+                        await MiLMMTModelStorageService.DeleteModelFilesBestEffortAsync(
+                            legacyProfiles,
+                            path => translator != null
+                                ? translator.UnloadModelIfLoadedAsync(path)
+                                : Task.CompletedTask);
 
-                    UpdateMiLMMTProfileSummary();
-                });
+                        UpdateMiLMMTProfileSummary();
+                    });
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Failed while offering legacy MiLMMT model cleanup.");
+            }
         }
 
         private bool HasTemporaryMiLMMTFallback()
@@ -710,7 +503,6 @@ namespace IronworksTranslator.Views.Pages
             {
                 ViewModel.TranslatorEngine = translatorEngine;
                 ViewModel.TranslatorEngineIndex = (int)translatorEngine;
-                comboBox.SelectedItem = translatorEngine;
                 comboBox.SelectedIndex = (int)translatorEngine;
                 UpdateTranslatorTooltip(translatorEngine);
             }
@@ -875,6 +667,13 @@ namespace IronworksTranslator.Views.Pages
             ViewModel.RefreshLogDirectorySize();
             UpdateMiLMMTProfileSummary();
 
+            if (!_hasCheckedInitialLocalModel)
+            {
+                _hasCheckedInitialLocalModel = true;
+                EnsureLocalTranslatorModelReady(ViewModel.TranslatorEngine, cbTranslator, allowTemporaryFallback: true);
+                _lastAcceptedTranslatorEngine = ViewModel.TranslatorEngine;
+            }
+
             if (_isResourcePollingActive)
             {
                 return;
@@ -1024,7 +823,6 @@ namespace IronworksTranslator.Views.Pages
             {
                 ViewModel.LocalModelDevicePriority = _previousLocalModelDevicePriority;
                 ViewModel.LocalModelDevicePriorityIndex = (int)_previousLocalModelDevicePriority;
-                comboBox.SelectedItem = _previousLocalModelDevicePriority;
                 comboBox.SelectedIndex = (int)_previousLocalModelDevicePriority;
                 ViewModel.RefreshMiLMMTProfileSummary();
             }

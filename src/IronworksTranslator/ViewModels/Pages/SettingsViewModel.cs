@@ -255,7 +255,10 @@ namespace IronworksTranslator.ViewModels.Pages
         [TraceMethod]
         public void ApplyTranslatorFallback(TranslatorEngine engine, MiLMMTModelProfile? profile)
         {
-            if (profile != null)
+            var canApplyProfileToSettings = profile != null
+                && MiLMMTModelProfiles.IsSupported(profile.Size, profile.Quantization);
+
+            if (canApplyProfileToSettings && profile != null)
             {
                 MiLMMTModelSize = profile.Size;
                 MiLMMTModelSizeIndex = MiLMMTModelProfiles.GetSelectableModelSizeIndex(profile.Size);
@@ -269,7 +272,7 @@ namespace IronworksTranslator.ViewModels.Pages
             // The view model may already hold these values while the stored settings drifted,
             // in which case no change message was broadcast. Write them through explicitly.
             var translatorSettings = IronworksSettings.Instance.TranslatorSettings;
-            if (profile != null)
+            if (canApplyProfileToSettings && profile != null)
             {
                 translatorSettings.MiLMMTModelSize = profile.Size;
                 translatorSettings.MiLMMTQuantization = profile.Quantization;

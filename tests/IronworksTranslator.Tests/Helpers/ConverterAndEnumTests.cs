@@ -11,15 +11,21 @@ namespace IronworksTranslator.Tests.Helpers;
 public class ConverterAndEnumTests
 {
     [Fact]
-    public void AllEnumConverters_RoundTripEveryDefinedValue_AndHandleNullSafely()
+    public void EnumDescriptionConverter_RoundTripsEveryDefinedEnumValue_AndHandlesNullableAndNullSafely()
     {
-        AssertEnumConverterRoundTrip<AppLanguage>(new AppLanguageToStringConverter());
-        AssertEnumConverterRoundTrip<ClientLanguage>(new ClientLanguageToStringConverter());
-        AssertEnumConverterRoundTrip<DialogueTranslationMethod>(new DialogueTranslationMethodToStringConverter());
-        AssertEnumConverterRoundTrip<TranslatorEngine>(new TranslatorEngineToStringConverter());
-        AssertEnumConverterRoundTrip<LocalModelDevicePriority>(new LocalModelDevicePriorityToStringConverter());
-        AssertEnumConverterRoundTrip<MiLMMTModelSize>(new MiLMMTModelSizeToStringConverter());
-        AssertEnumConverterRoundTrip<MiLMMTQuantization>(new MiLMMTQuantizationToStringConverter());
+        var converter = new EnumDescriptionConverter();
+        AssertEnumConverterRoundTrip<AppLanguage>(converter);
+        AssertEnumConverterRoundTrip<ClientLanguage>(converter);
+        AssertEnumConverterRoundTrip<DialogueTranslationMethod>(converter);
+        AssertEnumConverterRoundTrip<TranslatorEngine>(converter);
+        AssertEnumConverterRoundTrip<LocalModelDevicePriority>(converter);
+        AssertEnumConverterRoundTrip<MiLMMTModelSize>(converter);
+        AssertEnumConverterRoundTrip<MiLMMTQuantization>(converter);
+
+        Assert.Null(converter.Convert(null, typeof(string), null, CultureInfo.InvariantCulture));
+        Assert.Equal(
+            ClientLanguage.English,
+            converter.ConvertBack(EnumExtension.GetDescription(ClientLanguage.English), typeof(ClientLanguage?), null, CultureInfo.InvariantCulture));
     }
 
     [Fact]

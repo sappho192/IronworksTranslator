@@ -28,7 +28,6 @@ namespace IronworksTranslator.Models.Settings
 
         private void InitChannels()
         {
-            GroupPartyField = new ChatChannel { Code = ChatCode.GroupPartyField, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#FFFFFF" };
             Echo = new ChatChannel { Code = ChatCode.Echo, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "White" };
             Say = new ChatChannel { Code = ChatCode.Say, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#F7F7F7" };
             Yell = new ChatChannel { Code = ChatCode.Yell, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "Yellow" };
@@ -39,11 +38,9 @@ namespace IronworksTranslator.Models.Settings
             Emote = new ChatChannel { Code = ChatCode.Emote, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#BAFFF0" };
             EmoteCustom = new ChatChannel { Code = ChatCode.EmoteCustom, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#BAFFF0" };
 
-            GroupCommunity = new ChatChannel { Code = ChatCode.GroupCommunity, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#FFFFFF" };
             Freecompany = new ChatChannel { Code = ChatCode.FreeCompany, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#ABDBE5" };
             Novice = new ChatChannel { Code = ChatCode.Novice, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
 
-            GroupLinkshell = new ChatChannel { Code = ChatCode.GroupLinkShell, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             Linkshell1 = new ChatChannel { Code = ChatCode.LinkShell1, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             Linkshell2 = new ChatChannel { Code = ChatCode.LinkShell2, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             Linkshell3 = new ChatChannel { Code = ChatCode.LinkShell3, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
@@ -53,7 +50,6 @@ namespace IronworksTranslator.Models.Settings
             Linkshell7 = new ChatChannel { Code = ChatCode.LinkShell7, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             Linkshell8 = new ChatChannel { Code = ChatCode.LinkShell8, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
 
-            GroupCwLinkshell = new ChatChannel { Code = ChatCode.GroupCWLinkShell, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             CwLinkshell1 = new ChatChannel { Code = ChatCode.CWLinkShell1, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             CwLinkshell2 = new ChatChannel { Code = ChatCode.CWLinkShell2, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             CwLinkshell3 = new ChatChannel { Code = ChatCode.CWLinkShell3, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
@@ -63,7 +59,6 @@ namespace IronworksTranslator.Models.Settings
             CwLinkshell7 = new ChatChannel { Code = ChatCode.CWLinkShell7, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             CwLinkshell8 = new ChatChannel { Code = ChatCode.CWLinkShell8, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
 
-            GroupSystem = new ChatChannel { Code = ChatCode.GroupSystem, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#CCCCCC" };
             Notice = new ChatChannel { Code = ChatCode.Notice, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#D4FF7D" };
             System = new ChatChannel { Code = ChatCode.System, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#CCCCCC" };
             Error = new ChatChannel { Code = ChatCode.Error, Show = true, MajorLanguage = ClientLanguage.Japanese, Color = "#FFA666" };
@@ -88,10 +83,6 @@ namespace IronworksTranslator.Models.Settings
             NpcDialog, NpcAnnounce, BossQuotes,
             MarketSold, Recruitment,
         ];
-
-        [ObservableProperty]
-        [property: YamlIgnore]
-        private ChatChannel _groupPartyField;
 
         [ObservableProperty]
         [property: YamlMember(Alias = "echo")]
@@ -130,10 +121,6 @@ namespace IronworksTranslator.Models.Settings
         private ChatChannel _emoteCustom;
 
         [ObservableProperty]
-        [property: YamlIgnore]
-        private ChatChannel _groupLinkshell;
-
-        [ObservableProperty]
         [property: YamlMember(Alias = "linkshell1")]
         private ChatChannel _linkshell1;
 
@@ -164,10 +151,6 @@ namespace IronworksTranslator.Models.Settings
         [ObservableProperty]
         [property: YamlMember(Alias = "linkshell8")]
         private ChatChannel _linkshell8;
-
-        [ObservableProperty]
-        [property: YamlIgnore]
-        private ChatChannel _groupCwLinkshell;
 
         [ObservableProperty]
         [property: YamlMember(Alias = "cwLinkshell1")]
@@ -202,20 +185,12 @@ namespace IronworksTranslator.Models.Settings
         private ChatChannel _cwLinkshell8;
 
         [ObservableProperty]
-        [property: YamlIgnore]
-        private ChatChannel _groupCommunity;
-
-        [ObservableProperty]
         [property: YamlMember(Alias = "freecompany")]
         private ChatChannel _freecompany;
 
         [ObservableProperty]
         [property: YamlMember(Alias = "novice")]
         private ChatChannel _novice;
-
-        [ObservableProperty]
-        [property: YamlIgnore]
-        private ChatChannel _groupSystem;
 
         [ObservableProperty]
         [property: YamlMember(Alias = "system")]

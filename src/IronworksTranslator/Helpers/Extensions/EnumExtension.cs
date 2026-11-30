@@ -18,17 +18,28 @@ namespace IronworksTranslator.Helpers.Extensions
 
         public static T GetValueFromDescription<T>(string description) where T : Enum
         {
-            foreach (var field in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Static))
+            return (T)GetValueFromDescription(typeof(T), description);
+        }
+
+        public static object GetValueFromDescription(Type enumType, string description)
+        {
+            var effectiveType = Nullable.GetUnderlyingType(enumType) ?? enumType;
+            if (!effectiveType.IsEnum)
+            {
+                throw new ArgumentException($"Type '{effectiveType.FullName}' is not an enum.", nameof(enumType));
+            }
+
+            foreach (var field in effectiveType.GetFields(BindingFlags.Public | BindingFlags.Static))
             {
                 if (Attribute.GetCustomAttribute(field,
                 typeof(DescriptionAttribute)) is DescriptionAttribute attribute)
                 {
-                    if (attribute.Description == description && field.GetValue(null) is T typedValue)
+                    if (attribute.Description == description && field.GetValue(null) is { } typedValue)
                         return typedValue;
                 }
                 else
                 {
-                    if (field.Name == description && field.GetValue(null) is T typedValue)
+                    if (field.Name == description && field.GetValue(null) is { } typedValue)
                         return typedValue;
                 }
             }

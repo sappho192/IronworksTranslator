@@ -9,7 +9,7 @@ namespace IronworksTranslator.Utils.UI
     {
         protected override void ChangeColor()
         {
-            Serilog.Log.Information($"FF14ColorPickerButton: ChangeColor called. Current Color = {Color}");
+            Serilog.Log.Debug("FF14ColorPickerButton: ChangeColor called. Current Color = {Color}", Color);
 
             ColorPickerDialog dialog = new()
             {
@@ -19,33 +19,25 @@ namespace IronworksTranslator.Utils.UI
                 Title = Localizer.GetString("settings.channel.color.dialog.title"),
             };
 
-            Serilog.Log.Information($"FF14ColorPickerButton: Showing dialog. Owner = {Owner}");
             var res = dialog.ShowDialog();
-            Serilog.Log.Information($"FF14ColorPickerButton: Dialog closed. Result = {res}, Selected color = {dialog.Color}");
+            Serilog.Log.Debug("FF14ColorPickerButton: Dialog closed. Result = {Result}, Selected color = {Color}", res, dialog.Color);
 
             // Apply the color regardless of dialog result (no confirm button in this ColorPicker)
             // Only skip if the user didn't change the color at all
             if (dialog.Color != Color)
             {
-                Serilog.Log.Information($"FF14ColorPickerButton: Setting Color from {Color} to {dialog.Color}");
                 Color = dialog.Color;
-                Serilog.Log.Information($"FF14ColorPickerButton: Color is now {Color}");
 
                 // Force update the binding source
                 var bindingExpression = GetBindingExpression(ColorProperty);
                 if (bindingExpression != null)
                 {
-                    Serilog.Log.Information($"FF14ColorPickerButton: Updating binding source");
                     bindingExpression.UpdateSource();
                 }
                 else
                 {
-                    Serilog.Log.Warning($"FF14ColorPickerButton: No binding expression found for ColorProperty");
+                    Serilog.Log.Warning("FF14ColorPickerButton: No binding expression found for ColorProperty");
                 }
-            }
-            else
-            {
-                Serilog.Log.Information($"FF14ColorPickerButton: Color unchanged, skipping update");
             }
         }
 
@@ -58,20 +50,11 @@ namespace IronworksTranslator.Utils.UI
             "#BDBDBD","#D6BFBF","#D6666B","#CCCC66","#ABD647","#B0E5E5","#B28AFF","#DEA6BA", "Black", "Black",
             "#A6A6A6","#C4A1A1","#D6BDAB","#C7BF9E","#38E5B2","#3BE5E5","#DEBFF7","#DE87F2", "Black", "Black",
         ];
-        public List<Color> ColorsList { 
-            get
-            {
-                if (_colorsList == null)
-                {
-                    _colorsList = [];
-                    foreach (var color in colors)
-                    {
-                        _colorsList.Add((Color)ColorConverter.ConvertFromString(color));
-                    }
-                }
-                return _colorsList;
-            }
-        }
-        private List<Color>? _colorsList;
+
+        private static readonly Lazy<List<Color>> CachedColorsList = new(
+            () => colors.Select(color => (Color)ColorConverter.ConvertFromString(color)).ToList(),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+
+        public List<Color> ColorsList => CachedColorsList.Value;
     }
 }
