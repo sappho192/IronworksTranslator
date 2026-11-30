@@ -6,6 +6,13 @@ using Serilog;
 
 namespace IronworksTranslator.Services
 {
+    public readonly record struct TranslationBatchRequest(
+        string Input,
+        TranslationLanguageCode SourceLanguage,
+        TranslationLanguageCode TargetLanguage,
+        MiLMMTTranslationKind RequestKind = MiLMMTTranslationKind.Chat,
+        string? SpeakerName = null);
+
     public interface ITranslationDispatcher
     {
         TranslatorBase GetTranslator(TranslatorEngine? engineOverride = null);
@@ -17,6 +24,11 @@ namespace IronworksTranslator.Services
             TranslatorEngine? engineOverride = null,
             MiLMMTTranslationKind requestKind = MiLMMTTranslationKind.Manual,
             string? speakerName = null,
+            CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyList<string>> TranslateBatchAsync(
+            IReadOnlyList<TranslationBatchRequest> requests,
+            TranslatorEngine? engineOverride = null,
             CancellationToken cancellationToken = default);
     }
 
@@ -96,6 +108,78 @@ namespace IronworksTranslator.Services
                     .ConfigureAwait(false),
                 _ => input,
             };
+        }
+
+        public async Task<IReadOnlyList<string>> TranslateBatchAsync(
+            IReadOnlyList<TranslationBatchRequest> requests,
+            TranslatorEngine? engineOverride = null,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(requests);
+
+            if (requests.Count == 0)
+            {
+                return [];
+            }
+
+            if (requests.Count == 1)
+            {
+                var req = requests[0];
+                var single = await TranslateAsync(
+                    req.Input,
+                    req.SourceLanguage,
+                    req.TargetLanguage,
+                    engineOverride,
+                    req.RequestKind,
+                    req.SpeakerName,
+                    cancellationToken).ConfigureAwait(false);
+                return [single];
+            }
+
+            var engine = engineOverride
+                ?? IronworksSettings.Instance?.TranslatorSettings?.TranslatorEngine
+                ?? TranslatorEngine.Papago;
+
+            if (!Enum.IsDefined(engine))
+            {
+                Log.Warning("Unknown translator engine {TranslatorEngine}. Returning original batch inputs.", engine);
+                return requests.Select(r => r.Input).ToArray();
+            }
+
+            if (engine == TranslatorEngine.MiLMMT)
+            {
+                var milmmtRequests = new MiLMMTTranslationRequest[requests.Count];
+                for (var i = 0; i < requests.Count; i++)
+                {
+                    var req = requests[i];
+                    milmmtRequests[i] = new MiLMMTTranslationRequest(
+                        req.Input,
+                        req.SourceLanguage,
+                        req.TargetLanguage,
+                        req.RequestKind,
+                        req.SpeakerName);
+                }
+
+                return await _miLMMTTranslator
+                    .TranslateBatchAsync(milmmtRequests, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            var outputs = new string[requests.Count];
+            for (var i = 0; i < requests.Count; i++)
+            {
+                var req = requests[i];
+                outputs[i] = await TranslateAsync(
+                    req.Input,
+                    req.SourceLanguage,
+                    req.TargetLanguage,
+                    engine,
+                    req.RequestKind,
+                    req.SpeakerName,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return outputs;
         }
     }
 }

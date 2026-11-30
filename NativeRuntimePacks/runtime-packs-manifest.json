@@ -21,35 +21,35 @@
       "backend": "cuda",
       "relativeDirectory": "runtimes/win-x64/native/milmmt-cuda",
       "llamaLibrary": "llama.dll",
-      "nativeManifestSha256": "1563129b9b71018fa0f32ed76e769046705ac71aa10cf17ce9092d9755dfc681",
+      "nativeManifestSha256": "36dc2ec074515a62263c99fa2078cdc2d804a63cce8eae1beb06f149a24e3bcb",
       "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
       "runtimePrerequisite": "NVIDIA display driver (nvcuda.dll) and Microsoft Visual C++ v14 x64 Redistributable",
       "nativeLibraries": [
         {
           "name": "llama.dll",
-          "bytes": 2062336,
-          "sha256": "16d15f03cf22791f9b48056927028778426f12e93c894cf5b3da238aa8fdfc5c"
+          "bytes": 2064384,
+          "sha256": "8eeea9fbfc0e6b1a21dfc07b8fc9d54a78bd6d8b52d0f04e3cb2e428f7bbe532"
         },
         {
           "name": "ggml.dll",
           "bytes": 67584,
-          "sha256": "5b3e3f9a0b98a322dda623c0df2d944d01f6ad52f93540065495c92e5a44d584"
+          "sha256": "806b41a46ab2715b67ad0eef8fed841e4af76164d18761a9bb33db1b2ead3ea1"
         },
         {
           "name": "ggml-base.dll",
           "bytes": 617472,
-          "sha256": "0b86ed450e19427b172b5fad0d2de3c079dad3b565d23a9969f52833927d6170"
+          "sha256": "9941181a3b0b2d426de7f56b0c97c0a028be364fcf01c93481b52d015fc45d64"
         },
         {
           "name": "ggml-cpu.dll",
           "bytes": 881152,
-          "sha256": "144e49ec89af9b42890afa4ca5c06912cdc38384d88eda78071a88976bd5fbf5"
+          "sha256": "860a09f28434ac08391e2bba2c7ac7ee7771e471c2311ed697679be0cb405ba9"
         },
         {
           "name": "ggml-cuda.dll",
-          "bytes": 32044032,
-          "sha256": "d0b4f7abe98ca28644b98abc60e329f766d3217db38ff6d4235cca82019ec030"
+          "bytes": 32239104,
+          "sha256": "1c3e51e10554cad1b1f95726fb4fe6da8269493d7b3332f98b24201548baf0c5"
         }
       ],
       "cuda": {

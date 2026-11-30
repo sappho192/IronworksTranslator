@@ -9,7 +9,8 @@ namespace IronworksTranslator.Utils.Translator
         int ChatMaxTokens,
         int DialogueMaxTokens,
         int ManualMaxTokens,
-        bool SwaFull = false)
+        bool SwaFull = false,
+        int MaxBatchSequences = 4)
     {
         public static MiLMMTInferenceProfile GameSafe { get; } = new(
             Name: "GameSafe",
@@ -20,7 +21,8 @@ namespace IronworksTranslator.Utils.Translator
             ChatMaxTokens: 64,
             DialogueMaxTokens: 256,
             ManualMaxTokens: 512,
-            SwaFull: false);
+            SwaFull: false,
+            MaxBatchSequences: 4);
 
         public int GetMaxTokens(MiLMMTTranslationKind requestKind)
         {

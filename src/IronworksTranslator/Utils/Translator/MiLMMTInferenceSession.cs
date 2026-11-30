@@ -8,14 +8,22 @@ using System.Text;
 
 namespace IronworksTranslator.Utils.Translator
 {
+    internal readonly record struct MiLMMTBatchItem(
+        string Prompt,
+        int MaxTokens,
+        TranslationLanguageCode? TargetLanguage);
+
     /// <summary>
-    /// Persistent single-sequence inference session that reuses a single <see cref="LLamaContext"/>,
-    /// <see cref="LLamaBatch"/>, native sampler chain, and prefix KV cache across translation calls.
+    /// Persistent inference session that reuses a single <see cref="LLamaContext"/>,
+    /// <see cref="LLamaBatch"/>, native sampler chain, and prefix KV cache across translation calls,
+    /// and supports multi-sequence micro-batching (SeqMax up to 4) during chat bursts.
     /// When the custom MiLMMT CUDA native runtime exports the fused GPU lm_head + greedy frequency-penalty
     /// extension, decoding skips the 262k logits D2H copy and restricts lm_head rows to target-language scripts.
     /// </summary>
     internal sealed class MiLMMTInferenceSession : IDisposable
     {
+        internal const int MaxSupportedBatchSequences = 4;
+
         private readonly LLamaWeights weights;
         private readonly LLamaContext context;
         private readonly LLamaBatch batch;
@@ -26,6 +34,7 @@ namespace IronworksTranslator.Utils.Translator
         private readonly List<LLamaToken> cachedTokens = [];
         private readonly int contextSize;
         private readonly int batchSize;
+        private readonly int maxBatchSequences;
         private readonly int stopScanWindow;
 
         private readonly MiLMMTFastDecodeNative? fastDecode;
@@ -36,6 +45,10 @@ namespace IronworksTranslator.Utils.Translator
         private int[]? activeRowsScratch;
         private TranslationLanguageCode? lastUploadedTarget;
         private bool lastUploadedDynamicRows;
+
+        private StreamingTokenDecoder[]? batchDecoders;
+        private MiLMMTFrequencyPenaltyWindow[]? batchPenaltyWindows;
+        private SafeLLamaSamplerChainHandle[]? batchSamplers;
         private bool disposed;
 
         internal MiLMMTInferenceSession(
@@ -54,6 +67,7 @@ namespace IronworksTranslator.Utils.Translator
             this.enableActiveVocab = enableActiveVocab;
             contextSize = checked((int)(modelParams.ContextSize ?? 2048u));
             batchSize = Math.Max(1, checked((int)modelParams.BatchSize));
+            maxBatchSequences = Math.Clamp(checked((int)Math.Max(1u, modelParams.SeqMax)), 1, MaxSupportedBatchSequences);
             stopScanWindow = ComputeStopScanWindow(stopStrings);
 
             LLamaContext? createdContext = null;
@@ -83,8 +97,10 @@ namespace IronworksTranslator.Utils.Translator
                         }
 
                         Log.Information(
-                            "MiLMMT fused GPU lm_head + greedy sampler enabled (ActiveVocab={ActiveVocab}, KO={KoRows}, JA={JaRows}, Latin={LatinRows}).",
+                            "MiLMMT fused GPU lm_head + greedy sampler enabled (ActiveVocab={ActiveVocab}, BatchFastDecode={BatchFastDecode}, SeqMax={SeqMax}, KO={KoRows}, JA={JaRows}, Latin={LatinRows}).",
                             enableActiveVocab,
+                            nativeExt.SupportsBatchSample,
+                            maxBatchSequences,
                             activeVocabSets?.KoreanRowCount ?? 0,
                             activeVocabSets?.JapaneseRowCount ?? 0,
                             activeVocabSets?.LatinRowCount ?? 0);
@@ -100,6 +116,10 @@ namespace IronworksTranslator.Utils.Translator
         }
 
         internal bool IsFastDecodeEnabled => fastDecodeEnabled;
+
+        internal bool IsBatchFastDecodeEnabled => fastDecodeEnabled && fastDecode is { SupportsBatchSample: true };
+
+        internal int MaxBatchSequences => maxBatchSequences;
 
         internal string Infer(
             string prompt,
@@ -267,6 +287,393 @@ namespace IronworksTranslator.Utils.Translator
             }
         }
 
+        internal string[] InferBatch(
+            IReadOnlyList<MiLMMTBatchItem> items,
+            CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            ArgumentNullException.ThrowIfNull(items);
+
+            if (items.Count == 0)
+            {
+                return [];
+            }
+
+            if (items.Count == 1 || maxBatchSequences <= 1 || (fastDecodeEnabled && !IsBatchFastDecodeEnabled))
+            {
+                var sequential = new string[items.Count];
+                for (var i = 0; i < items.Count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    sequential[i] = Infer(
+                        items[i].Prompt,
+                        items[i].MaxTokens,
+                        cancellationToken,
+                        items[i].TargetLanguage);
+                }
+
+                return sequential;
+            }
+
+            var results = new string[items.Count];
+            var tokenizedPrompts = new LLamaToken[items.Count][];
+            var promptLengths = new int[items.Count];
+            var effectiveMaxes = new int[items.Count];
+
+            for (var i = 0; i < items.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrEmpty(items[i].Prompt) || items[i].MaxTokens <= 0)
+                {
+                    tokenizedPrompts[i] = [];
+                    promptLengths[i] = 0;
+                    effectiveMaxes[i] = 0;
+                    results[i] = string.Empty;
+                    continue;
+                }
+
+                var tokens = context.Tokenize(items[i].Prompt, addBos: true, special: true);
+                tokenizedPrompts[i] = tokens;
+                promptLengths[i] = tokens.Length;
+                effectiveMaxes[i] = ComputeEffectiveMaxTokens(tokens.Length, items[i].MaxTokens, contextSize);
+                if (effectiveMaxes[i] <= 0)
+                {
+                    Log.Warning(
+                        "MiLMMT batch prompt ({PromptTokens} tokens) reached or exceeded context size ({ContextSize}); returning empty output to fall back to original text.",
+                        tokens.Length,
+                        contextSize);
+                    results[i] = string.Empty;
+                }
+            }
+
+            var partitions = PartitionBatchIndices(
+                promptLengths,
+                effectiveMaxes,
+                maxBatchSequences,
+                contextSize);
+
+            foreach (var group in partitions)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (group.Count == 1)
+                {
+                    var idx = group[0];
+                    results[idx] = Infer(
+                        items[idx].Prompt,
+                        items[idx].MaxTokens,
+                        cancellationToken,
+                        items[idx].TargetLanguage);
+                    continue;
+                }
+
+                InferSubBatch(items, tokenizedPrompts, effectiveMaxes, group, results, cancellationToken);
+            }
+
+            return results;
+        }
+
+        private void InferSubBatch(
+            IReadOnlyList<MiLMMTBatchItem> items,
+            LLamaToken[][] tokenizedPrompts,
+            int[] effectiveMaxes,
+            IReadOnlyList<int> groupIndices,
+            string[] results,
+            CancellationToken cancellationToken)
+        {
+            var slotCount = groupIndices.Count;
+            EnsureBatchSlotResources(slotCount);
+
+            try
+            {
+                // Multi-sequence micro-batching starts from a clean unified KV pool to avoid
+                // cross-sequence SWA eviction conflicts.
+                context.NativeHandle.MemoryClear(false);
+                cachedTokens.Clear();
+
+                if (fastDecodeEnabled)
+                {
+                    ConfigureActiveVocabForBatch(items, tokenizedPrompts, groupIndices);
+                }
+
+                var slotPrompts = new LLamaToken[slotCount][];
+                var slotPositions = new int[slotCount];
+                var slotEffectiveMax = new int[slotCount];
+                var slotSteps = new int[slotCount];
+                var slotGenerated = new StringBuilder[slotCount];
+                var activeSlots = new int[slotCount];
+
+                for (var s = 0; s < slotCount; s++)
+                {
+                    var itemIdx = groupIndices[s];
+                    slotPrompts[s] = tokenizedPrompts[itemIdx];
+                    slotPositions[s] = slotPrompts[s].Length;
+                    slotEffectiveMax[s] = effectiveMaxes[itemIdx];
+                    slotSteps[s] = 0;
+                    slotGenerated[s] = new StringBuilder(Math.Min(slotEffectiveMax[s] * 4, 1024));
+                    activeSlots[s] = s;
+
+                    batchDecoders![s].Reset();
+                    if (fastDecodeEnabled)
+                    {
+                        batchPenaltyWindows![s].Reset();
+                    }
+                    else
+                    {
+                        batchSamplers![s].Reset();
+                    }
+                }
+
+                // Stage A: Prefill all non-last prompt tokens across the sub-batch (logits = false).
+                batch.Clear();
+                var pendingTokens = 0;
+                for (var s = 0; s < slotCount; s++)
+                {
+                    var tokens = slotPrompts[s];
+                    var bodyLen = tokens.Length - 1;
+                    var seqId = (LLamaSeqId)s;
+                    for (var p = 0; p < bodyLen; p++)
+                    {
+                        if (pendingTokens >= batchSize)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var prefillResult = context.Decode(batch);
+                            if (prefillResult != DecodeResult.Ok)
+                            {
+                                throw new InvalidOperationException(
+                                    $"MiLMMT batched prompt prefill failed with decode result {prefillResult}.");
+                            }
+
+                            batch.Clear();
+                            pendingTokens = 0;
+                        }
+
+                        batch.Add(tokens[p], p, seqId, false);
+                        pendingTokens++;
+                    }
+                }
+
+                if (pendingTokens > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var prefillResult = context.Decode(batch);
+                    if (prefillResult != DecodeResult.Ok)
+                    {
+                        throw new InvalidOperationException(
+                            $"MiLMMT batched prompt prefill failed with decode result {prefillResult}.");
+                    }
+                }
+
+                // Stage B: Decode the final prompt token of each sequence in ONE ubatch (1 token/seq, logits = true).
+                cancellationToken.ThrowIfCancellationRequested();
+                batch.Clear();
+                for (var s = 0; s < slotCount; s++)
+                {
+                    var tokens = slotPrompts[s];
+                    var lastPos = tokens.Length - 1;
+                    batch.Add(tokens[lastPos], lastPos, (LLamaSeqId)s, true);
+                }
+
+                var firstStepResult = context.Decode(batch);
+                if (firstStepResult != DecodeResult.Ok)
+                {
+                    throw new InvalidOperationException(
+                        $"MiLMMT batched initial decode failed with decode result {firstStepResult}.");
+                }
+
+                // Stage C: Dynamic continuous-shrinking batched decode loop.
+                const int penaltyStride = MiLMMTTranslator.DefaultPenaltyCount;
+                Span<int> flatPenIds = stackalloc int[MaxSupportedBatchSequences * penaltyStride];
+                Span<int> flatPenCounts = stackalloc int[MaxSupportedBatchSequences * penaltyStride];
+                Span<int> penCountsPerSeq = stackalloc int[MaxSupportedBatchSequences];
+                Span<int> sampledIds = stackalloc int[MaxSupportedBatchSequences];
+                Span<LLamaToken> nextTokens = stackalloc LLamaToken[MaxSupportedBatchSequences];
+                Span<int> nextActiveSlots = stackalloc int[MaxSupportedBatchSequences];
+                Span<LLamaToken> nextActiveTokens = stackalloc LLamaToken[MaxSupportedBatchSequences];
+
+                var activeCount = slotCount;
+                while (activeCount > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (fastDecodeEnabled)
+                    {
+                        for (var k = 0; k < activeCount; k++)
+                        {
+                            var slot = activeSlots[k];
+                            var offset = k * penaltyStride;
+                            penCountsPerSeq[k] = batchPenaltyWindows![slot].BuildUniquePenalties(
+                                flatPenIds.Slice(offset, penaltyStride),
+                                flatPenCounts.Slice(offset, penaltyStride));
+                        }
+
+                        var ok = fastDecode!.SampleGreedyFreqPenaltyBatch(
+                            context.NativeHandle.DangerousGetHandle(),
+                            activeCount,
+                            flatPenIds,
+                            flatPenCounts,
+                            penCountsPerSeq,
+                            penaltyStride,
+                            MiLMMTTranslator.DefaultFrequencyPenalty,
+                            sampledIds);
+                        if (ok == 0)
+                        {
+                            throw new InvalidOperationException(
+                                $"MiLMMT fused batched GPU lm_head sampler failed for batch size {activeCount}.");
+                        }
+
+                        for (var k = 0; k < activeCount; k++)
+                        {
+                            if (sampledIds[k] < 0)
+                            {
+                                throw new InvalidOperationException(
+                                    "MiLMMT fused batched GPU lm_head sampler returned an invalid token ID.");
+                            }
+
+                            nextTokens[k] = (LLamaToken)sampledIds[k];
+                            batchPenaltyWindows![activeSlots[k]].Accept(sampledIds[k]);
+                        }
+                    }
+                    else
+                    {
+                        for (var k = 0; k < activeCount; k++)
+                        {
+                            var slot = activeSlots[k];
+                            nextTokens[k] = batchSamplers![slot].Sample(context.NativeHandle, k);
+                        }
+                    }
+
+                    var nextActiveCount = 0;
+
+                    for (var k = 0; k < activeCount; k++)
+                    {
+                        var slot = activeSlots[k];
+                        var token = nextTokens[k];
+                        var finished = token.IsEndOfGeneration(weights.Vocab) || stopTokenIds.Contains(token);
+
+                        if (!finished)
+                        {
+                            var slotDecoder = batchDecoders![slot];
+                            slotDecoder.Add(token);
+                            var piece = slotDecoder.Read();
+                            if (piece.Length > 0)
+                            {
+                                slotGenerated[slot].Append(piece);
+                                if (ContainsStopSuffix(slotGenerated[slot], stopStrings, stopScanWindow))
+                                {
+                                    finished = true;
+                                }
+                            }
+                        }
+
+                        slotSteps[slot]++;
+                        if (!finished && (slotSteps[slot] >= slotEffectiveMax[slot] || slotPositions[slot] >= contextSize))
+                        {
+                            finished = true;
+                        }
+
+                        if (!finished)
+                        {
+                            nextActiveSlots[nextActiveCount] = slot;
+                            nextActiveTokens[nextActiveCount] = token;
+                            nextActiveCount++;
+                        }
+                        else if (activeCount > 1)
+                        {
+                            // Free finished sequence's KV entries immediately so remaining steps do less attention work.
+                            context.NativeHandle.MemorySequenceRemove((LLamaSeqId)slot, -1, -1);
+                        }
+                    }
+
+                    if (nextActiveCount == 0)
+                    {
+                        break;
+                    }
+
+                    batch.Clear();
+                    for (var k = 0; k < nextActiveCount; k++)
+                    {
+                        var slot = nextActiveSlots[k];
+                        activeSlots[k] = slot;
+                        batch.Add(nextActiveTokens[k], slotPositions[slot], (LLamaSeqId)slot, true);
+                        slotPositions[slot]++;
+                    }
+
+                    activeCount = nextActiveCount;
+                    var stepResult = context.Decode(batch);
+                    if (stepResult != DecodeResult.Ok)
+                    {
+                        throw new InvalidOperationException(
+                            $"MiLMMT batched token decode failed for {activeCount} active sequence(s) with decode result {stepResult}.");
+                    }
+                }
+
+                for (var s = 0; s < slotCount; s++)
+                {
+                    results[groupIndices[s]] = slotGenerated[s].ToString();
+                }
+
+                // Clear unified KV pool cleanly after multi-sequence batch so subsequent single-sequence
+                // requests rebuild an unfragmented seq-0 prefix cache.
+                context.NativeHandle.MemoryClear(false);
+                cachedTokens.Clear();
+            }
+            catch
+            {
+                InvalidateKvCache();
+                throw;
+            }
+        }
+
+        private void EnsureBatchSlotResources(int requiredSlots)
+        {
+            if (batchDecoders == null || batchDecoders.Length < requiredSlots)
+            {
+                var next = new StreamingTokenDecoder[maxBatchSequences];
+                for (var i = 0; i < next.Length; i++)
+                {
+                    next[i] = new StreamingTokenDecoder(context);
+                }
+
+                batchDecoders = next;
+            }
+
+            if (fastDecodeEnabled)
+            {
+                if (batchPenaltyWindows == null || batchPenaltyWindows.Length < requiredSlots)
+                {
+                    var next = new MiLMMTFrequencyPenaltyWindow[maxBatchSequences];
+                    for (var i = 0; i < next.Length; i++)
+                    {
+                        next[i] = new MiLMMTFrequencyPenaltyWindow(MiLMMTTranslator.DefaultPenaltyCount);
+                    }
+
+                    batchPenaltyWindows = next;
+                }
+            }
+            else if (batchSamplers == null || batchSamplers.Length < requiredSlots)
+            {
+                var next = new SafeLLamaSamplerChainHandle[maxBatchSequences];
+                try
+                {
+                    for (var i = 0; i < next.Length; i++)
+                    {
+                        next[i] = CreateGreedySamplerChain();
+                    }
+                }
+                catch
+                {
+                    for (var i = 0; i < next.Length; i++)
+                    {
+                        next[i]?.Dispose();
+                    }
+
+                    throw;
+                }
+
+                batchSamplers = next;
+            }
+        }
+
         private void ConfigureActiveVocabForRequest(
             TranslationLanguageCode? targetLanguage,
             ReadOnlySpan<LLamaToken> promptTokens)
@@ -308,6 +715,85 @@ namespace IronworksTranslator.Utils.Translator
             else
             {
                 Log.Warning("Failed to upload MiLMMT active vocab rows ({RowCount}); falling back to full vocabulary.", rows.Length);
+                fastDecode.ResetActiveVocab(ctxPtr);
+                lastUploadedTarget = null;
+                lastUploadedDynamicRows = false;
+            }
+        }
+
+        private void ConfigureActiveVocabForBatch(
+            IReadOnlyList<MiLMMTBatchItem> items,
+            LLamaToken[][] tokenizedPrompts,
+            IReadOnlyList<int> groupIndices)
+        {
+            if (fastDecode == null)
+            {
+                return;
+            }
+
+            var ctxPtr = context.NativeHandle.DangerousGetHandle();
+            if (!enableActiveVocab || activeVocabSets == null || groupIndices.Count == 0)
+            {
+                if (lastUploadedTarget != null || lastUploadedDynamicRows)
+                {
+                    fastDecode.ResetActiveVocab(ctxPtr);
+                    lastUploadedTarget = null;
+                    lastUploadedDynamicRows = false;
+                }
+
+                return;
+            }
+
+            var commonTarget = items[groupIndices[0]].TargetLanguage;
+            if (commonTarget != null)
+            {
+                for (var i = 1; i < groupIndices.Count; i++)
+                {
+                    if (items[groupIndices[i]].TargetLanguage != commonTarget)
+                    {
+                        commonTarget = null;
+                        break;
+                    }
+                }
+            }
+
+            if (commonTarget == null)
+            {
+                if (lastUploadedTarget != null || lastUploadedDynamicRows)
+                {
+                    fastDecode.ResetActiveVocab(ctxPtr);
+                    lastUploadedTarget = null;
+                    lastUploadedDynamicRows = false;
+                }
+
+                return;
+            }
+
+            var groupTokenLists = new LLamaToken[groupIndices.Count][];
+            for (var i = 0; i < groupIndices.Count; i++)
+            {
+                groupTokenLists[i] = tokenizedPrompts[groupIndices[i]];
+            }
+
+            var rows = activeVocabSets.GetActiveRowsForBatch(
+                commonTarget.Value,
+                groupTokenLists,
+                ref activeRowsScratch,
+                out var hasDynamic);
+
+            if (!hasDynamic && !lastUploadedDynamicRows && lastUploadedTarget == commonTarget)
+            {
+                return;
+            }
+
+            if (fastDecode.SetActiveVocab(ctxPtr, rows) != 0)
+            {
+                lastUploadedTarget = commonTarget;
+                lastUploadedDynamicRows = hasDynamic;
+            }
+            else
+            {
+                Log.Warning("Failed to upload MiLMMT batched active vocab rows ({RowCount}); falling back to full vocabulary.", rows.Length);
                 fastDecode.ResetActiveVocab(ctxPtr);
                 lastUploadedTarget = null;
                 lastUploadedDynamicRows = false;
@@ -419,6 +905,53 @@ namespace IronworksTranslator.Utils.Translator
             return maxStopLength + 16;
         }
 
+        internal static List<List<int>> PartitionBatchIndices(
+            ReadOnlySpan<int> promptLengths,
+            ReadOnlySpan<int> effectiveMaxTokens,
+            int maxBatchSequences,
+            int contextSize)
+        {
+            var groups = new List<List<int>>();
+            var limit = Math.Max(1, maxBatchSequences);
+            var budget = Math.Max(1, contextSize);
+
+            List<int>? current = null;
+            var currentTokens = 0;
+
+            for (var i = 0; i < promptLengths.Length; i++)
+            {
+                var promptLen = promptLengths[i];
+                var maxGen = effectiveMaxTokens[i];
+                if (promptLen <= 0 || maxGen <= 0)
+                {
+                    continue;
+                }
+
+                var itemBudget = promptLen + maxGen;
+                if (current != null && (current.Count >= limit || currentTokens + itemBudget > budget))
+                {
+                    groups.Add(current);
+                    current = null;
+                    currentTokens = 0;
+                }
+
+                if (current == null)
+                {
+                    current = new List<int>(limit);
+                }
+
+                current.Add(i);
+                currentTokens += itemBudget;
+            }
+
+            if (current != null && current.Count > 0)
+            {
+                groups.Add(current);
+            }
+
+            return groups;
+        }
+
         internal static int ComputeReusablePrefixLength<T>(
             IReadOnlyList<T> cached,
             ReadOnlySpan<T> nextPrompt)
@@ -497,6 +1030,16 @@ namespace IronworksTranslator.Utils.Translator
             disposed = true;
             fastDecodeEnabled = false;
             cachedTokens.Clear();
+            if (batchSamplers != null)
+            {
+                for (var i = 0; i < batchSamplers.Length; i++)
+                {
+                    batchSamplers[i]?.Dispose();
+                }
+
+                batchSamplers = null;
+            }
+
             sampler.Dispose();
             context.Dispose();
         }
@@ -523,22 +1066,38 @@ namespace IronworksTranslator.Utils.Translator
                 int nPenalties,
                 float freqPenalty);
 
+            [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+            private delegate int SampleGreedyFreqPenaltyBatchFn(
+                nint ctx,
+                int nOutputs,
+                ref int penaltyTokens,
+                ref int penaltyCounts,
+                ref int nPenalties,
+                int penaltyStride,
+                float freqPenalty,
+                ref int outTokens);
+
             private readonly EnableFastDecodeFn enableFastDecode;
             private readonly SetActiveVocabRefFn setActiveVocabRef;
             private readonly SetActiveVocabPtrFn setActiveVocabPtr;
             private readonly SampleGreedyFreqPenaltyFn sampleGreedyFreqPenalty;
+            private readonly SampleGreedyFreqPenaltyBatchFn? sampleGreedyFreqPenaltyBatch;
 
             private MiLMMTFastDecodeNative(
                 EnableFastDecodeFn enableFastDecode,
                 SetActiveVocabRefFn setActiveVocabRef,
                 SetActiveVocabPtrFn setActiveVocabPtr,
-                SampleGreedyFreqPenaltyFn sampleGreedyFreqPenalty)
+                SampleGreedyFreqPenaltyFn sampleGreedyFreqPenalty,
+                SampleGreedyFreqPenaltyBatchFn? sampleGreedyFreqPenaltyBatch)
             {
                 this.enableFastDecode = enableFastDecode;
                 this.setActiveVocabRef = setActiveVocabRef;
                 this.setActiveVocabPtr = setActiveVocabPtr;
                 this.sampleGreedyFreqPenalty = sampleGreedyFreqPenalty;
+                this.sampleGreedyFreqPenaltyBatch = sampleGreedyFreqPenaltyBatch;
             }
+
+            internal bool SupportsBatchSample => sampleGreedyFreqPenaltyBatch != null;
 
             internal static MiLMMTFastDecodeNative? TryBindLoadedLlama()
             {
@@ -555,11 +1114,18 @@ namespace IronworksTranslator.Utils.Translator
                     return null;
                 }
 
+                SampleGreedyFreqPenaltyBatchFn? sampleBatch = null;
+                if (NativeLibrary.TryGetExport(module, "llama_milmmt_sample_greedy_freq_penalty_batch", out var pSampleBatch))
+                {
+                    sampleBatch = Marshal.GetDelegateForFunctionPointer<SampleGreedyFreqPenaltyBatchFn>(pSampleBatch);
+                }
+
                 return new MiLMMTFastDecodeNative(
                     Marshal.GetDelegateForFunctionPointer<EnableFastDecodeFn>(pEnable),
                     Marshal.GetDelegateForFunctionPointer<SetActiveVocabRefFn>(pSetVocab),
                     Marshal.GetDelegateForFunctionPointer<SetActiveVocabPtrFn>(pSetVocab),
-                    Marshal.GetDelegateForFunctionPointer<SampleGreedyFreqPenaltyFn>(pSample));
+                    Marshal.GetDelegateForFunctionPointer<SampleGreedyFreqPenaltyFn>(pSample),
+                    sampleBatch);
             }
 
             internal int EnableFastDecode(nint ctx, int enable) => enableFastDecode(ctx, enable);
@@ -596,6 +1162,37 @@ namespace IronworksTranslator.Utils.Translator
                     ref MemoryMarshal.GetReference(penaltyCounts),
                     nPenalties,
                     freqPenalty);
+            }
+
+            internal int SampleGreedyFreqPenaltyBatch(
+                nint ctx,
+                int nOutputs,
+                ReadOnlySpan<int> penaltyTokens,
+                ReadOnlySpan<int> penaltyCounts,
+                ReadOnlySpan<int> nPenalties,
+                int penaltyStride,
+                float freqPenalty,
+                Span<int> outTokens)
+            {
+                if (sampleGreedyFreqPenaltyBatch == null
+                    || nOutputs <= 0
+                    || outTokens.Length < nOutputs
+                    || nPenalties.Length < nOutputs
+                    || penaltyTokens.IsEmpty
+                    || penaltyCounts.IsEmpty)
+                {
+                    return 0;
+                }
+
+                return sampleGreedyFreqPenaltyBatch(
+                    ctx,
+                    nOutputs,
+                    ref MemoryMarshal.GetReference(penaltyTokens),
+                    ref MemoryMarshal.GetReference(penaltyCounts),
+                    ref MemoryMarshal.GetReference(nPenalties),
+                    penaltyStride,
+                    freqPenalty,
+                    ref MemoryMarshal.GetReference(outTokens));
             }
         }
     }

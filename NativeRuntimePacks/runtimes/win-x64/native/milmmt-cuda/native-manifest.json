@@ -2,9 +2,9 @@
   "sourcePath": "D:\\tg-src-3f7c29d",
   "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
   "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
-  "patchPath": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase3\\llamasharp-0.27-milmmt-cuda-phase3.patch",
-  "patchSha256": "2deecfc605508cc4997de12e04c15948779d584fe5046204cedfe23bc5b5eb0d",
-  "cmakeSource": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase3\\prod-build\\source",
+  "patchPath": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase4\\llamasharp-0.27-milmmt-cuda-phase4.patch",
+  "patchSha256": "5c3042bc16aab0ff07bb84c233e807e407d7021e2ce1519b902b52ec0e0a0ffb",
+  "cmakeSource": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase4\\prod-build\\source",
   "modelProfile": "milmmt-gemma3-q4km",
   "configuration": "Release",
   "cpuIsa": "avx2",
@@ -126,7 +126,7 @@
   },
   "cudaDependencyAudit": {
     "schemaVersion": 1,
-    "dll": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase3\\milmmt-cuda-prod\\ggml-cuda.dll",
+    "dll": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase4\\milmmt-cuda-prod\\ggml-cuda.dll",
     "dumpbinPath": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\dumpbin.exe",
     "dumpbinVersion": "Microsoft (R) COFF/PE Dumper Version 14.51.36260.0\r\nCopyright (C) Microsoft Corporation.  All rights reserved.",
     "dependencies": [
@@ -162,28 +162,28 @@
   "nativeLibraries": [
     {
       "name": "llama.dll",
-      "sha256": "16d15f03cf22791f9b48056927028778426f12e93c894cf5b3da238aa8fdfc5c",
-      "bytes": 2062336
+      "sha256": "8eeea9fbfc0e6b1a21dfc07b8fc9d54a78bd6d8b52d0f04e3cb2e428f7bbe532",
+      "bytes": 2064384
     },
     {
       "name": "ggml.dll",
-      "sha256": "5b3e3f9a0b98a322dda623c0df2d944d01f6ad52f93540065495c92e5a44d584",
+      "sha256": "806b41a46ab2715b67ad0eef8fed841e4af76164d18761a9bb33db1b2ead3ea1",
       "bytes": 67584
     },
     {
       "name": "ggml-base.dll",
-      "sha256": "0b86ed450e19427b172b5fad0d2de3c079dad3b565d23a9969f52833927d6170",
+      "sha256": "9941181a3b0b2d426de7f56b0c97c0a028be364fcf01c93481b52d015fc45d64",
       "bytes": 617472
     },
     {
       "name": "ggml-cpu.dll",
-      "sha256": "144e49ec89af9b42890afa4ca5c06912cdc38384d88eda78071a88976bd5fbf5",
+      "sha256": "860a09f28434ac08391e2bba2c7ac7ee7771e471c2311ed697679be0cb405ba9",
       "bytes": 881152
     },
     {
       "name": "ggml-cuda.dll",
-      "sha256": "d0b4f7abe98ca28644b98abc60e329f766d3217db38ff6d4235cca82019ec030",
-      "bytes": 32044032
+      "sha256": "1c3e51e10554cad1b1f95726fb4fe6da8269493d7b3332f98b24201548baf0c5",
+      "bytes": 32239104
     }
   ],
   "visibleDevices": "Use a CUDA device selected by the host runtime; do not claim a CUDA pass without strict probe/native log evidence."

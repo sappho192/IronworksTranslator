@@ -382,5 +382,78 @@ namespace IronworksTranslator.Utils.Translator
             extra[..extraCount].CopyTo(scratchBuffer.AsSpan(baseRows.Length));
             return scratchBuffer.AsSpan(0, totalLen);
         }
+
+        internal ReadOnlySpan<int> GetActiveRowsForBatch(
+            TranslationLanguageCode targetLanguage,
+            IReadOnlyList<LLamaToken[]> promptTokenLists,
+            ref int[]? scratchBuffer,
+            out bool hasDynamicAdditions)
+        {
+            int[] baseRows;
+            bool[]? baseMask;
+
+            switch (targetLanguage)
+            {
+                case TranslationLanguageCode.Korean:
+                    baseRows = koreanBaseRows;
+                    baseMask = isKoreanBase;
+                    break;
+                case TranslationLanguageCode.Japanese:
+                    baseRows = japaneseBaseRows;
+                    baseMask = isJapaneseBase;
+                    break;
+                default:
+                    hasDynamicAdditions = false;
+                    return latinBaseRows;
+            }
+
+            Span<int> extra = stackalloc int[512];
+            var extraCount = 0;
+
+            for (var p = 0; p < promptTokenLists.Count; p++)
+            {
+                var tokens = promptTokenLists[p];
+                for (var i = 0; i < tokens.Length; i++)
+                {
+                    var id = (int)tokens[i];
+                    if ((uint)id >= (uint)vocabSize || baseMask[id] || !isLatinSafe[id])
+                    {
+                        continue;
+                    }
+
+                    var dup = false;
+                    for (var j = 0; j < extraCount; j++)
+                    {
+                        if (extra[j] == id)
+                        {
+                            dup = true;
+                            break;
+                        }
+                    }
+
+                    if (!dup && extraCount < extra.Length)
+                    {
+                        extra[extraCount++] = id;
+                    }
+                }
+            }
+
+            if (extraCount == 0)
+            {
+                hasDynamicAdditions = false;
+                return baseRows;
+            }
+
+            hasDynamicAdditions = true;
+            var totalLen = baseRows.Length + extraCount;
+            if (scratchBuffer == null || scratchBuffer.Length < totalLen)
+            {
+                scratchBuffer = new int[totalLen + 256];
+            }
+
+            baseRows.AsSpan().CopyTo(scratchBuffer);
+            extra[..extraCount].CopyTo(scratchBuffer.AsSpan(baseRows.Length));
+            return scratchBuffer.AsSpan(0, totalLen);
+        }
     }
 }

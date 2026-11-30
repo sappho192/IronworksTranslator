@@ -13,6 +13,13 @@ using System.Text;
 
 namespace IronworksTranslator.Utils.Translator
 {
+    public readonly record struct MiLMMTTranslationRequest(
+        string Input,
+        TranslationLanguageCode SourceLanguage,
+        TranslationLanguageCode TargetLanguage,
+        MiLMMTTranslationKind RequestKind = MiLMMTTranslationKind.Chat,
+        string? SpeakerName = null);
+
     public sealed class MiLMMTTranslator : TranslatorBase, IDisposable
     {
         private const int TimeoutSeconds = 30;
@@ -329,6 +336,253 @@ namespace IronworksTranslator.Utils.Translator
             }
         }
 
+        public async Task<IReadOnlyList<string>> TranslateBatchAsync(
+            IReadOnlyList<MiLMMTTranslationRequest> requests,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(requests);
+
+            if (requests.Count == 0)
+            {
+                return [];
+            }
+
+            if (requests.Count == 1)
+            {
+                var req = requests[0];
+                var single = await TranslateAsync(
+                    req.Input,
+                    req.SourceLanguage,
+                    req.TargetLanguage,
+                    req.RequestKind,
+                    cancellationToken,
+                    req.SpeakerName).ConfigureAwait(false);
+                return [single];
+            }
+
+            var results = new string[requests.Count];
+            for (var i = 0; i < requests.Count; i++)
+            {
+                results[i] = requests[i].Input;
+            }
+
+            if (Volatile.Read(ref disposed) != 0)
+            {
+                return results;
+            }
+
+            var configuredProfile = MiLMMTModelProfiles.GetCurrent();
+            var modelProfile = MiLMMTModelProfiles.ResolveEffectiveProfile(
+                configuredProfile,
+                profile => File.Exists(profile.FilePath));
+            if (modelProfile == null)
+            {
+                Log.Error("MiLMMT model file does not exist: {ModelPath}", configuredProfile.FilePath);
+                return results;
+            }
+
+            var inferenceProfile = MiLMMTInferenceProfile.GameSafe;
+            var activeMatcher = glossaryService?.CurrentMatcher;
+            var glossaryMatcher = modelProfile.SupportsGlossaryPrompt
+                ? activeMatcher
+                : null;
+
+            var pendingIndices = new List<int>(requests.Count);
+            var pendingKeys = new List<TranslationCacheKey>(requests.Count);
+            var pendingStyleHints = new List<string?>(requests.Count);
+            var pendingMaxTokens = new List<int>(requests.Count);
+            var duplicateTargets = new Dictionary<TranslationCacheKey, List<int>>();
+
+            for (var i = 0; i < requests.Count; i++)
+            {
+                var req = requests[i];
+                if (string.IsNullOrWhiteSpace(req.Input) || req.SourceLanguage == req.TargetLanguage)
+                {
+                    continue;
+                }
+
+                if (!SupportedSourceLanguages.Contains(req.SourceLanguage)
+                    || !SupportedTargetLanguages.Contains(req.TargetLanguage)
+                    || !modelProfile.Supports(req.SourceLanguage)
+                    || !modelProfile.Supports(req.TargetLanguage))
+                {
+                    continue;
+                }
+
+                var maxTokens = inferenceProfile.GetMaxTokens(req.RequestKind);
+                var styleHint = ResolveNpcStyleHint(
+                    modelProfile,
+                    req.RequestKind,
+                    req.SourceLanguage,
+                    req.TargetLanguage,
+                    req.SpeakerName,
+                    activeMatcher);
+                var glossaryVersion = glossaryMatcher?.Version
+                    ?? (styleHint != null ? activeMatcher?.Version : null)
+                    ?? string.Empty;
+                var cacheKey = new TranslationCacheKey(
+                    modelProfile.Sha256,
+                    req.SourceLanguage,
+                    req.TargetLanguage,
+                    maxTokens,
+                    glossaryVersion,
+                    styleHint ?? string.Empty,
+                    NormalizeForCache(req.Input));
+
+                if (translationCache.TryGet(cacheKey, out var cachedOutput))
+                {
+                    results[i] = cachedOutput;
+                    continue;
+                }
+
+                if (duplicateTargets.TryGetValue(cacheKey, out var dupList))
+                {
+                    dupList.Add(i);
+                    continue;
+                }
+
+                duplicateTargets[cacheKey] = [i];
+                pendingIndices.Add(i);
+                pendingKeys.Add(cacheKey);
+                pendingStyleHints.Add(styleHint);
+                pendingMaxTokens.Add(maxTokens);
+            }
+
+            if (pendingIndices.Count == 0)
+            {
+                return results;
+            }
+
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disposeCts.Token);
+            var effectiveToken = linkedCts.Token;
+
+            var pendingProbe = Volatile.Read(ref startupNativeBackendTask);
+            if (pendingProbe != null && !pendingProbe.IsCompleted)
+            {
+                try
+                {
+                    await pendingProbe.WaitAsync(effectiveToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (effectiveToken.IsCancellationRequested)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+
+                    return results;
+                }
+            }
+
+            var lockAcquired = false;
+            try
+            {
+                await inferenceLock.WaitAsync(effectiveToken).ConfigureAwait(false);
+                lockAcquired = true;
+
+                if (Volatile.Read(ref disposed) != 0)
+                {
+                    return results;
+                }
+
+                var missPositions = new List<int>(pendingIndices.Count);
+                for (var p = 0; p < pendingIndices.Count; p++)
+                {
+                    var key = pendingKeys[p];
+                    if (translationCache.TryGet(key, out var cachedOutput))
+                    {
+                        foreach (var targetIdx in duplicateTargets[key])
+                        {
+                            results[targetIdx] = cachedOutput;
+                        }
+                    }
+                    else
+                    {
+                        missPositions.Add(p);
+                    }
+                }
+
+                if (missPositions.Count == 0)
+                {
+                    return results;
+                }
+
+                if (!EnsureInitialized(modelProfile, inferenceProfile))
+                {
+                    return results;
+                }
+
+                var batchItems = new MiLMMTBatchItem[missPositions.Count];
+                for (var m = 0; m < missPositions.Count; m++)
+                {
+                    var p = missPositions[m];
+                    var req = requests[pendingIndices[p]];
+                    var matchedTerms = glossaryMatcher != null
+                        ? glossaryMatcher.Match(req.SourceLanguage, req.TargetLanguage, req.Input)
+                        : [];
+                    var prompt = RenderPrompt(
+                        req.SourceLanguage,
+                        req.TargetLanguage,
+                        req.Input,
+                        matchedTerms,
+                        pendingStyleHints[p]);
+                    batchItems[m] = new MiLMMTBatchItem(prompt, pendingMaxTokens[p], req.TargetLanguage);
+                }
+
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(effectiveToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds * Math.Min(4, missPositions.Count)));
+                var activeSession = session!;
+                var rawOutputs = await Task.Run(
+                    () => activeSession.InferBatch(batchItems, timeout.Token),
+                    timeout.Token).ConfigureAwait(false);
+
+                for (var m = 0; m < missPositions.Count; m++)
+                {
+                    var p = missPositions[m];
+                    var reqIdx = pendingIndices[p];
+                    var key = pendingKeys[p];
+                    var output = StripStops(rawOutputs[m]).Trim();
+                    if (string.IsNullOrWhiteSpace(output))
+                    {
+                        continue;
+                    }
+
+                    if (!string.Equals(output, requests[reqIdx].Input, StringComparison.Ordinal))
+                    {
+                        translationCache.Set(key, output);
+                    }
+
+                    foreach (var targetIdx in duplicateTargets[key])
+                    {
+                        results[targetIdx] = output;
+                    }
+                }
+
+                return results;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                Log.Debug("MiLMMT batched translation ({Count} items) was cancelled before completion.", requests.Count);
+                throw;
+            }
+            catch (OperationCanceledException) when (Volatile.Read(ref disposed) != 0)
+            {
+                return results;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Error during batched MiLMMT translation ({Count} items).", requests.Count);
+                return results;
+            }
+            finally
+            {
+                if (lockAcquired)
+                {
+                    inferenceLock.Release();
+                }
+            }
+        }
+
         private bool EnsureInitialized(
             MiLMMTModelProfile modelProfile,
             MiLMMTInferenceProfile inferenceProfile)
@@ -376,6 +630,7 @@ namespace IronworksTranslator.Utils.Translator
             MiLMMTInferenceProfile inferenceProfile,
             bool useGpu)
         {
+            var seqMax = Math.Clamp(inferenceProfile.MaxBatchSequences, 1, MiLMMTInferenceSession.MaxSupportedBatchSequences);
             return new ModelParams(modelPath)
             {
                 ContextSize = checked((uint)inferenceProfile.ContextSize),
@@ -383,6 +638,8 @@ namespace IronworksTranslator.Utils.Translator
                 BatchSize = checked((uint)inferenceProfile.BatchSize),
                 UBatchSize = checked((uint)inferenceProfile.UBatchSize),
                 SwaFull = inferenceProfile.SwaFull,
+                SeqMax = checked((uint)seqMax),
+                KVUnified = seqMax > 1,
             };
         }
 

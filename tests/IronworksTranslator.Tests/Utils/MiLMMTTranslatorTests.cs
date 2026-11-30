@@ -389,4 +389,62 @@ public class MiLMMTTranslatorTests
         Assert.Equal(expectedJapanese, inJapanese);
         Assert.Equal(expectedLatin, inLatin);
     }
+
+    [Fact]
+    public void CreateModelParams_ConfiguresUnifiedKvAndMultiSequenceBatching()
+    {
+        var modelParams = MiLMMTTranslator.CreateModelParams(
+            "dummy.gguf",
+            MiLMMTInferenceProfile.GameSafe,
+            useGpu: true);
+
+        Assert.Equal(2048u, modelParams.ContextSize);
+        Assert.False(modelParams.SwaFull);
+        Assert.Equal(4u, modelParams.SeqMax);
+        Assert.True(modelParams.KVUnified);
+    }
+
+    [Fact]
+    public void PartitionBatchIndices_RespectsMaxSequencesAndContextBudget()
+    {
+        // 6 short chat prompts (~100 tokens each) -> splits into [0,1,2,3] and [4,5]
+        var groups = MiLMMTInferenceSession.PartitionBatchIndices(
+            [40, 35, 50, 45, 30, 40],
+            [64, 64, 64, 64, 64, 64],
+            maxBatchSequences: 4,
+            contextSize: 2048);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Equal([0, 1, 2, 3], groups[0]);
+        Assert.Equal([4, 5], groups[1]);
+
+        // Huge prompt (1200 + 512 = 1712) cannot share 2048 context with next 600-token item
+        var budgetGroups = MiLMMTInferenceSession.PartitionBatchIndices(
+            [1200, 300, 0, 200],
+            [512, 300, 64, 200],
+            maxBatchSequences: 4,
+            contextSize: 2048);
+
+        Assert.Equal(2, budgetGroups.Count);
+        Assert.Equal([0], budgetGroups[0]);
+        Assert.Equal([1, 3], budgetGroups[1]);
+    }
+
+    [Fact]
+    public async Task TranslateBatchAsync_EmptyOrSameLanguageRequestsReturnPassthroughWithoutLoadingModel()
+    {
+        using var translator = new MiLMMTTranslator();
+
+        var empty = await translator.TranslateBatchAsync([], TestContext.Current.CancellationToken);
+        Assert.Empty(empty);
+
+        var passthrough = await translator.TranslateBatchAsync(
+            [
+                new MiLMMTTranslationRequest("hello", TranslationLanguageCode.English, TranslationLanguageCode.English),
+                new MiLMMTTranslationRequest("   ", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean),
+            ],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(["hello", "   "], passthrough);
+    }
 }

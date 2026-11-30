@@ -47,8 +47,9 @@ namespace IronworksTranslator.ViewModels.Windows
         private readonly TranslationReportService _reportService;
         private readonly ITranslationDispatcher _translationDispatcher;
 
-        // Semaphore to ensure messages are processed sequentially
+        // Semaphore to ensure messages are processed in strict FIFO order
         private readonly SemaphoreSlim _translationSemaphore = new(1, 1);
+        private const int MaxChatMicroBatchSize = MiLMMTInferenceSession.MaxSupportedBatchSequences;
         private int _disposed;
 
 #if DEBUG
@@ -107,7 +108,7 @@ namespace IronworksTranslator.ViewModels.Windows
                 return;
             }
 
-            _ = Task.Run(() => ProcessChatAsync(chat));
+            _ = Task.Run(() => ProcessPendingChatsAsync(chat));
         }
 
         private static async Task InvokeOnUiThreadAsync(Action action)
@@ -160,7 +161,315 @@ namespace IronworksTranslator.ViewModels.Windows
             }
         }
 
-        private async Task ProcessChatAsync(ChatLogItem chat)
+        private sealed record PreparedChatItem(
+            ChatChannel Channel,
+            string Author,
+            TranslationText Text,
+            ClientLanguage SourceLanguage,
+            bool IsDialogueWindowItem,
+            bool NeedsTranslation);
+
+        private async Task ProcessPendingChatsAsync(ChatLogItem firstChat)
+        {
+            try
+            {
+                var current = firstChat;
+                while (Volatile.Read(ref _disposed) == 0)
+                {
+                    var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
+                    if (engine == TranslatorEngine.MiLMMT && MaxChatMicroBatchSize > 1)
+                    {
+                        var burst = new List<ChatLogItem>(MaxChatMicroBatchSize) { current };
+                        while (burst.Count < MaxChatMicroBatchSize && ChatQueue.q.TryTake(out var next))
+                        {
+                            burst.Add(next);
+                        }
+
+                        if (burst.Count == 1)
+                        {
+                            await ProcessSingleChatAsync(burst[0]);
+                        }
+                        else
+                        {
+                            await ProcessChatBatchAsync(burst, engine);
+                        }
+                    }
+                    else
+                    {
+                        await ProcessSingleChatAsync(current);
+                    }
+
+                    if (!ChatQueue.q.TryTake(out current))
+                    {
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Error while draining pending chat messages");
+            }
+            finally
+            {
+                _translationSemaphore.Release();
+            }
+        }
+
+        private async Task ProcessChatBatchAsync(IReadOnlyList<ChatLogItem> chats, TranslatorEngine engine)
+        {
+            var prepared = new List<PreparedChatItem>(chats.Count);
+            var batchRequests = new List<TranslationBatchRequest>(chats.Count);
+            var requestItemIndices = new List<int>(chats.Count);
+            var targetLanguage = IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
+            var targetCode = (TranslationLanguageCode)targetLanguage;
+            var modelProfile = engine == TranslatorEngine.MiLMMT
+                ? MiLMMTModelProfiles.GetEffectiveCurrent()
+                : null;
+
+            for (var i = 0; i < chats.Count; i++)
+            {
+                var item = TryPrepareChatItem(chats[i], targetLanguage);
+                if (item == null)
+                {
+                    continue;
+                }
+
+                var preparedIndex = prepared.Count;
+                prepared.Add(item);
+
+                if (item.NeedsTranslation)
+                {
+                    requestItemIndices.Add(preparedIndex);
+                    batchRequests.Add(new TranslationBatchRequest(
+                        item.Text.OriginalText,
+                        (TranslationLanguageCode)item.SourceLanguage,
+                        targetCode,
+                        item.Text.TranslationKind,
+                        item.Text.TranslationKind == MiLMMTTranslationKind.Dialogue ? item.Author : null));
+                }
+            }
+
+            if (prepared.Count == 0)
+            {
+                return;
+            }
+
+            if (batchRequests.Count > 0)
+            {
+                var translated = await _translationDispatcher
+                    .TranslateBatchAsync(batchRequests, engine, CancellationToken.None)
+                    .ConfigureAwait(false);
+                for (var r = 0; r < requestItemIndices.Count && r < translated.Count; r++)
+                {
+                    var item = prepared[requestItemIndices[r]];
+                    item.Text.TranslatedText = translated[r];
+                    PopulateTranslationMetadata(item.Text, engine, modelProfile);
+                }
+            }
+
+            for (var i = 0; i < prepared.Count; i++)
+            {
+                var item = prepared[i];
+                if (item.IsDialogueWindowItem)
+                {
+                    item.Text.Author = await TranslateDialogueSpeakerAsync(
+                        item.Text.Author,
+                        item.SourceLanguage,
+                        CancellationToken.None);
+                    var dialogueEntry = CreateDialogueEntry(item.Text);
+                    await InvokeOnUiThreadAsync(() =>
+                    {
+                        App.GetService<DialogueWindow>()?.PushDialogueTextBox(dialogueEntry, item.Text);
+                    });
+                }
+                else
+                {
+                    await InvokeOnUiThreadAsync(() =>
+                    {
+                        if (string.IsNullOrEmpty(item.Author))
+                        {
+                            AddMessage(item.Text, item.Channel);
+                        }
+                        else
+                        {
+                            AddMessage(item.Text, item.Channel, item.Author);
+                        }
+
+                        Diet();
+                    });
+                }
+            }
+        }
+
+        private PreparedChatItem? TryPrepareChatItem(ChatLogItem chat, ClientLanguage targetLanguage)
+        {
+            Log.Information($"Dequeued {chat.Line}");
+
+            if (!int.TryParse(chat.Code, System.Globalization.NumberStyles.HexNumber, null, out var intCode))
+            {
+                Log.Warning("Failed to parse chat code: {Code}", chat.Code);
+                return null;
+            }
+
+            var code = (ChatCode)intCode;
+            var channel = IronworksSettings.Instance.ChannelSettings.ChatChannels
+                .FirstOrDefault(ch => ch.Code == code && ch.Show);
+            if (channel == null)
+            {
+                return null;
+            }
+
+            var (markerDecode, sourceDecode, targetDecode) = chat.Bytes.DecodeAutoTranslateAll(
+                channel.MajorLanguage,
+                targetLanguage);
+
+            var decodedChat = sourceDecode.DecodedChat;
+            var targetChat = targetDecode.DecodedChat;
+            var pureAutoTranslate = IsPureAutoTranslateMessage(markerDecode);
+
+            if (IsEmoteMessage(code))
+            {
+                var emoteBody = GetEmoteBody(chat, decodedChat);
+                var sourceLanguage = ResolveEmoteSourceLanguage(emoteBody, channel.MajorLanguage);
+                if (pureAutoTranslate)
+                {
+                    return new PreparedChatItem(
+                        channel,
+                        string.Empty,
+                        CreateResolvedAutoTranslateText(
+                            emoteBody,
+                            GetEmoteBody(chat, targetChat),
+                            sourceLanguage,
+                            targetLanguage),
+                        sourceLanguage,
+                        IsDialogueWindowItem: false,
+                        NeedsTranslation: false);
+                }
+
+                var text = CreatePendingTranslationText(emoteBody, sourceLanguage, targetLanguage, string.Empty, MiLMMTTranslationKind.Chat);
+                return new PreparedChatItem(
+                    channel,
+                    string.Empty,
+                    text,
+                    sourceLanguage,
+                    IsDialogueWindowItem: false,
+                    NeedsTranslation: !ContainsNativeLanguage(emoteBody));
+            }
+
+            if (IsSystemMessage(code))
+            {
+                var sourceLine = FirstNonEmpty(decodedChat.Line, chat.Line);
+                var targetLine = FirstNonEmpty(targetChat.Line, sourceLine);
+                if (pureAutoTranslate)
+                {
+                    return new PreparedChatItem(
+                        channel,
+                        string.Empty,
+                        CreateResolvedAutoTranslateText(
+                            sourceLine,
+                            targetLine,
+                            channel.MajorLanguage,
+                            targetLanguage),
+                        channel.MajorLanguage,
+                        IsDialogueWindowItem: false,
+                        NeedsTranslation: false);
+                }
+
+                var text = CreatePendingTranslationText(sourceLine, channel.MajorLanguage, targetLanguage, string.Empty, MiLMMTTranslationKind.Chat);
+                return new PreparedChatItem(
+                    channel,
+                    string.Empty,
+                    text,
+                    channel.MajorLanguage,
+                    IsDialogueWindowItem: false,
+                    NeedsTranslation: !ContainsNativeLanguage(sourceLine));
+            }
+
+            var decodedLine = FirstNonEmpty(decodedChat.Line, chat.Line);
+            var targetLineForChat = FirstNonEmpty(targetChat.Line, decodedLine);
+            var author = FirstNonEmpty(GetAuthorFromLine(decodedLine), decodedChat.PlayerName);
+            var sentence = GetBodyFromLine(decodedLine);
+            var targetSentence = GetBodyFromLine(targetLineForChat);
+
+            if (!IsDialogueMessage(code))
+            {
+                if (pureAutoTranslate)
+                {
+                    return new PreparedChatItem(
+                        channel,
+                        author,
+                        CreateResolvedAutoTranslateText(
+                            sentence,
+                            targetSentence,
+                            channel.MajorLanguage,
+                            targetLanguage,
+                            author),
+                        channel.MajorLanguage,
+                        IsDialogueWindowItem: false,
+                        NeedsTranslation: false);
+                }
+
+                var text = CreatePendingTranslationText(sentence, channel.MajorLanguage, targetLanguage, author, MiLMMTTranslationKind.Chat);
+                return new PreparedChatItem(
+                    channel,
+                    author,
+                    text,
+                    channel.MajorLanguage,
+                    IsDialogueWindowItem: false,
+                    NeedsTranslation: !ContainsNativeLanguage(sentence));
+            }
+
+            if (IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod
+                != DialogueTranslationMethod.ChatMessage)
+            {
+                return null;
+            }
+
+            if (pureAutoTranslate)
+            {
+                return new PreparedChatItem(
+                    channel,
+                    author,
+                    CreateResolvedAutoTranslateText(
+                        sentence,
+                        targetSentence,
+                        channel.MajorLanguage,
+                        targetLanguage,
+                        author),
+                    channel.MajorLanguage,
+                    IsDialogueWindowItem: true,
+                    NeedsTranslation: false);
+            }
+
+            var dialogueText = CreatePendingTranslationText(sentence, channel.MajorLanguage, targetLanguage, author, MiLMMTTranslationKind.Dialogue);
+            return new PreparedChatItem(
+                channel,
+                author,
+                dialogueText,
+                channel.MajorLanguage,
+                IsDialogueWindowItem: true,
+                NeedsTranslation: !ContainsNativeLanguage(sentence));
+        }
+
+        private static TranslationText CreatePendingTranslationText(
+            string originalText,
+            ClientLanguage sourceLanguage,
+            ClientLanguage targetLanguage,
+            string author,
+            MiLMMTTranslationKind requestKind)
+        {
+            return new TranslationText(
+                originalText,
+                (TranslationLanguageCode)sourceLanguage,
+                (TranslationLanguageCode)targetLanguage)
+            {
+                Author = author,
+                OriginalSpeaker = requestKind == MiLMMTTranslationKind.Dialogue ? author : null,
+                TranslationKind = requestKind,
+            };
+        }
+
+        private async Task ProcessSingleChatAsync(ChatLogItem chat)
         {
             try
             {
@@ -296,10 +605,6 @@ namespace IronworksTranslator.ViewModels.Windows
             catch (Exception ex)
             {
                 Log.Error(ex, "Error while processing chat message");
-            }
-            finally
-            {
-                _translationSemaphore.Release();
             }
         }
 
