@@ -56,14 +56,6 @@ namespace IronworksTranslator.Utils
             DataDirectory,
             "model");
 
-        public static string MiLMMTModelDirectory { get; } = Path.Combine(
-            ModelDirectory,
-            "ironworks-translator-1b-v0.3");
-
-        public static string MiLMMTModelPath { get; } = Path.Combine(
-            MiLMMTModelDirectory,
-            "ironworks-translator-1b-v0.3.Q8_0.gguf");
-
         public static string GetMiLMMTModelDirectory(MiLMMTModelSize modelSize)
         {
             return Path.Combine(

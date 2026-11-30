@@ -9,10 +9,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationIcon>icon.ico</ApplicationIcon>
-    <!-- Use GitVersion for versioning -->
-    <UseGitVersionTask>true</UseGitVersionTask>
-    <!-- Ensure GitVersion runs in all builds -->
-    <GitVersionTaskForceRun>true</GitVersionTaskForceRun>
     <!-- Generate version attributes even though AssemblyInfo.cs exists -->
     <GenerateAssemblyVersionAttribute>true</GenerateAssemblyVersionAttribute>
     <GenerateAssemblyFileVersionAttribute>true</GenerateAssemblyFileVersionAttribute>
@@ -131,28 +127,41 @@
 
   <Target Name="ExcludeNonWindowsRuntimeAssetsFromPublish" BeforeTargets="CopyFilesToPublishDirectory">
     <ItemGroup>
-      <NonWindowsRuntimePublishFiles Include="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/android-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\android-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/browser-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\browser-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/ios-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\ios-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/linux-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\linux-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/maccatalyst-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\maccatalyst-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/osx-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\osx-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/unix-'))&#xA;          Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\unix-'))" />
+      <NonWindowsRuntimePublishFiles Include="@(ResolvedFileToPublish)"
+                                     Condition="($([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/')) Or $([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\'))) And !$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes/win-x64/')) And !$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('runtimes\win-x64\'))" />
       <ResolvedFileToPublish Remove="@(NonWindowsRuntimePublishFiles)" />
     </ItemGroup>
   </Target>
 
   <Target Name="RemoveNonWindowsRuntimeAssets" AfterTargets="Publish">
     <ItemGroup>
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\android" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\android-arm" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\android-arm64" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\android-x64" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\android-x86" />
-      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\android-*" />
-      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\browser-*" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\browser-wasm" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\ios-arm" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\ios-arm64" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\iossimulator-arm64" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\iossimulator-x64" />
-      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\ios-*" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\linux-arm" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\linux-arm64" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\linux-musl-arm" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\linux-musl-arm64" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\linux-musl-x64" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\linux-x64" />
-      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\linux-*" />
-      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\maccatalyst-*" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\maccatalyst-arm64" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\maccatalyst-x64" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\osx-arm64" />
       <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\osx-x64" />
-      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\osx-*" />
-      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\unix-*" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\unix" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\unix-arm64" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\unix-x64" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\win" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\win-arm" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\win-arm64" />
+      <NonWindowsRuntimeDirectories Include="$(PublishDir)runtimes\win-x86" />
     </ItemGroup>
     <RemoveDir Directories="@(NonWindowsRuntimeDirectories)" />
   </Target>

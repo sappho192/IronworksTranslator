@@ -9,8 +9,14 @@ namespace IronworksTranslator.Utils.Aspect
         public void Advise(MethodAdviceContext context)
         {
             Log.Information($"→ {context.TargetName}()");
-            context.Proceed();
-            Log.Information($"← {context.TargetName}()");
+            try
+            {
+                context.Proceed();
+            }
+            finally
+            {
+                Log.Information($"← {context.TargetName}()");
+            }
         }
     }
 }
