@@ -159,6 +159,77 @@ public sealed class EncryptedLogSinkTests : IDisposable
         }
     }
 
+    [Fact]
+    public void MigrateLegacyTextLogs_StreamsLargeTextLogInMultipleChunks()
+    {
+        var tempDirectory = Path.Combine(Path.GetTempPath(), $"IronworksTranslator.Tests.{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDirectory);
+        var legacyLogPath = Path.Combine(tempDirectory, "large.txt");
+        var encryptedLogPath = Path.Combine(tempDirectory, "encrypted.iwlog");
+        var largeContent = new string('A', 20_000) + "TAIL_MARKER_END";
+
+        try
+        {
+            File.WriteAllText(legacyLogPath, largeContent);
+            Log.Logger = new LoggerConfiguration()
+                .WriteTo.Sink(new EncryptedLogSink(encryptedLogPath, _rsa.ExportSubjectPublicKeyInfoPem()))
+                .CreateLogger();
+
+            LegacyLogMigrator.MigrateLegacyTextLogs(tempDirectory);
+            Log.CloseAndFlush();
+
+            Assert.False(File.Exists(legacyLogPath));
+            var decrypted = DecryptFile(encryptedLogPath, _rsa);
+            Assert.Contains("chunk 1", decrypted);
+            Assert.Contains("chunk 2", decrypted);
+            Assert.Contains("TAIL_MARKER_END", decrypted);
+        }
+        finally
+        {
+            Log.CloseAndFlush();
+            if (Directory.Exists(tempDirectory))
+            {
+                Directory.Delete(tempDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void PruneOldEncryptedLogs_KeepsNewestAndActiveFile()
+    {
+        var tempDirectory = Path.Combine(Path.GetTempPath(), $"IronworksTranslator.Tests.{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDirectory);
+
+        try
+        {
+            var baseTime = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+            var files = new List<string>();
+            for (var i = 0; i < 5; i++)
+            {
+                var path = Path.Combine(tempDirectory, $"log_{i}.iwlog");
+                File.WriteAllText(path, $"entry-{i}");
+                File.SetLastWriteTimeUtc(path, baseTime.AddMinutes(i));
+                files.Add(path);
+            }
+
+            // Active file is the oldest one (log_0) to verify active-file protection.
+            LegacyLogMigrator.PruneOldEncryptedLogs(tempDirectory, maxFiles: 3, activeLogFilePath: files[0]);
+
+            Assert.True(File.Exists(files[0]));
+            Assert.False(File.Exists(files[1]));
+            Assert.False(File.Exists(files[2]));
+            Assert.True(File.Exists(files[3]));
+            Assert.True(File.Exists(files[4]));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDirectory))
+            {
+                Directory.Delete(tempDirectory, recursive: true);
+            }
+        }
+    }
+
     private static LogEvent CreateLogEvent(string template, string message)
     {
         var parser = new MessageTemplateParser();

@@ -24,6 +24,7 @@ namespace IronworksTranslator.Utils.Logging
         private readonly ITextFormatter _innerFormatter;
         private readonly FileStream _stream;
         private readonly BinaryWriter _writer;
+        private readonly AesGcm _aesGcm;
         private readonly byte[] _sessionKey;
         private readonly byte[] _noncePrefix;
 
@@ -52,38 +53,53 @@ namespace IronworksTranslator.Utils.Logging
             var encryptedSessionKey = publicKey.Encrypt(_sessionKey, RSAEncryptionPadding.OaepSHA256);
             var keyId = CreateKeyId(publicKey);
 
+            _aesGcm = new AesGcm(_sessionKey, TagSizeBytes);
             _stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.Read);
             _writer = new BinaryWriter(_stream, Encoding.UTF8, leaveOpen: true);
-            WriteHeader(keyId, encryptedSessionKey);
+            try
+            {
+                WriteHeader(keyId, encryptedSessionKey);
+            }
+            catch
+            {
+                _writer.Dispose();
+                _stream.Dispose();
+                _aesGcm.Dispose();
+                CryptographicOperations.ZeroMemory(_sessionKey);
+                CryptographicOperations.ZeroMemory(_noncePrefix);
+                throw;
+            }
         }
 
         public void Emit(LogEvent logEvent)
         {
             var plainBytes = Encoding.UTF8.GetBytes(RenderPlainText(logEvent));
-            var cipherBytes = new byte[plainBytes.Length];
-            var tag = new byte[TagSizeBytes];
-
-            lock (_syncRoot)
+            try
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                var cipherBytes = new byte[plainBytes.Length];
+                var tag = new byte[TagSizeBytes];
 
-                var sequence = _sequence++;
-                var nonce = CreateNonce(sequence);
-
-                using (var aes = new AesGcm(_sessionKey, TagSizeBytes))
+                lock (_syncRoot)
                 {
-                    aes.Encrypt(nonce, plainBytes, cipherBytes, tag);
+                    ObjectDisposedException.ThrowIf(_disposed, this);
+
+                    var sequence = _sequence++;
+                    var nonce = CreateNonce(sequence);
+
+                    _aesGcm.Encrypt(nonce, plainBytes, cipherBytes, tag);
+
+                    _writer.Write(sequence);
+                    _writer.Write(nonce);
+                    _writer.Write(cipherBytes.Length);
+                    _writer.Write(cipherBytes);
+                    _writer.Write(tag);
+                    _writer.Flush();
                 }
-
-                _writer.Write(sequence);
-                _writer.Write(nonce);
-                _writer.Write(cipherBytes.Length);
-                _writer.Write(cipherBytes);
-                _writer.Write(tag);
-                _writer.Flush();
             }
-
-            CryptographicOperations.ZeroMemory(plainBytes);
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plainBytes);
+            }
         }
 
         public void Dispose()
@@ -96,6 +112,7 @@ namespace IronworksTranslator.Utils.Logging
                 }
 
                 _disposed = true;
+                _aesGcm.Dispose();
                 _writer.Dispose();
                 _stream.Dispose();
                 CryptographicOperations.ZeroMemory(_sessionKey);
