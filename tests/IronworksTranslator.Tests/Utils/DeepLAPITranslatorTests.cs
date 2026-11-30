@@ -1,3 +1,4 @@
+using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Utils.Translator;
 
 namespace IronworksTranslator.Tests.Utils;
@@ -20,5 +21,28 @@ public class DeepLAPITranslatorTests
     public void MaskApiKey_HidesShortOrMissingKeysEntirely(string? apiKey)
     {
         Assert.Equal("****", DeepLAPITranslator.MaskApiKey(apiKey));
+    }
+
+    [Fact]
+    public void LanguageCodes_UseEnForSourceAndEnUsForTargetEnglish()
+    {
+        Assert.Equal("en", DeepLAPITranslator.GetSourceLanguageCode(TranslationLanguageCode.English));
+        Assert.Equal("en-US", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.English));
+        Assert.Equal("ja", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.Japanese));
+        Assert.Equal("ko", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.Korean));
+        Assert.Equal("de", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.German));
+        Assert.Equal("fr", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.French));
+    }
+
+    [Fact]
+    public async Task TranslateAsync_ShortCircuitsWhitespaceAndSameLanguageWithoutReportingFailure()
+    {
+        using var translator = new DeepLAPITranslator();
+        var outcomeCount = 0;
+        translator.OutcomeReported += (_, _) => outcomeCount++;
+
+        Assert.Equal("   ", await translator.TranslateAsync("   ", TranslationLanguageCode.Japanese, TranslationLanguageCode.English));
+        Assert.Equal("Hello", await translator.TranslateAsync("Hello", TranslationLanguageCode.English, TranslationLanguageCode.English));
+        Assert.Equal(0, outcomeCount);
     }
 }

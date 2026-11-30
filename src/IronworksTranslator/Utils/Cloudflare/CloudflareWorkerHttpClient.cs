@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace IronworksTranslator.Utils.Cloudflare
 {
-    public class CloudflareWorkerHttpClient
+    public partial class CloudflareWorkerHttpClient
     {
         private readonly HttpClient _httpClient;
 
@@ -16,14 +16,16 @@ namespace IronworksTranslator.Utils.Cloudflare
             HttpRequestMessage request,
             CancellationToken cancellationToken = default)
         {
-            var response = await _httpClient.SendAsync(request, cancellationToken);
+            var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode && IsCloudflareWorkerError(response))
             {
-                var htmlContent = await response.Content.ReadAsStringAsync(cancellationToken);
-                var errorCode = ParseErrorCode(htmlContent);
-                var errorMessage = ParseErrorMessage(htmlContent);
-                throw new CloudflareWorkerException(errorCode, errorMessage);
+                var htmlContent = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                if (TryParseWorkerError(htmlContent, out var errorCode, out var errorMessage))
+                {
+                    response.Dispose();
+                    throw new CloudflareWorkerException(errorCode, errorMessage);
+                }
             }
 
             return response;
@@ -38,26 +40,43 @@ namespace IronworksTranslator.Utils.Cloudflare
                     StringComparison.OrdinalIgnoreCase);
         }
 
-        private static int ParseErrorCode(string htmlContent)
+        private static bool TryParseWorkerError(string htmlContent, out int errorCode, out string errorMessage)
         {
-            var errorCodeMatch = Regex.Match(htmlContent, @"<title>Error (\d+)</title>");
-            if (errorCodeMatch.Success && int.TryParse(errorCodeMatch.Groups[1].Value, out var errorCode))
+            errorCode = 0;
+            errorMessage = string.Empty;
+
+            if (string.IsNullOrEmpty(htmlContent))
             {
-                return errorCode;
+                return false;
             }
 
-            throw new InvalidOperationException("Unable to parse error code from Cloudflare Worker response");
-        }
-
-        private static string ParseErrorMessage(string htmlContent)
-        {
-            var errorMessageMatch = Regex.Match(htmlContent, @"<p class=""error-message"">(.*?)</p>", RegexOptions.Singleline);
-            if (errorMessageMatch.Success)
+            try
             {
-                return errorMessageMatch.Groups[1].Value.Trim();
-            }
+                var errorCodeMatch = WorkerErrorCodeRegex().Match(htmlContent);
+                if (!errorCodeMatch.Success || !int.TryParse(errorCodeMatch.Groups[1].Value, out errorCode))
+                {
+                    return false;
+                }
 
-            throw new InvalidOperationException("Unable to parse error message from Cloudflare Worker response");
+                var errorMessageMatch = WorkerErrorMessageRegex().Match(htmlContent);
+                if (!errorMessageMatch.Success)
+                {
+                    return false;
+                }
+
+                errorMessage = errorMessageMatch.Groups[1].Value.Trim();
+                return true;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return false;
+            }
         }
+
+        [GeneratedRegex(@"<title>Error (\d+)</title>", RegexOptions.None, matchTimeoutMilliseconds: 500)]
+        private static partial Regex WorkerErrorCodeRegex();
+
+        [GeneratedRegex(@"<p class=""error-message"">(.*?)</p>", RegexOptions.Singleline, matchTimeoutMilliseconds: 500)]
+        private static partial Regex WorkerErrorMessageRegex();
     }
 }

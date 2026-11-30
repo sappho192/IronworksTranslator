@@ -17,12 +17,12 @@ namespace IronworksTranslator.Models.Translator
         string InstalledSize,
         string Status,
         bool IsSelected,
-        string CompatibilityHint)
+        string CompatibilityHint,
+        bool IsDownloaded = false)
     {
         public string DisplayName => Profile.DisplayName;
         public string DirectoryPath => Profile.DirectoryPath;
         public string FilePath => Profile.FilePath;
-        public bool IsDownloaded => File.Exists(Profile.FilePath);
         public string Note => Localizer.GetString(Profile.NoteKey);
         public string DownloadSizeLine => string.Format(
             Localizer.GetString("settings.translator.engine.milmmt.storage.download_size"),
@@ -58,7 +58,8 @@ namespace IronworksTranslator.Models.Translator
                     ? Localizer.GetString("settings.translator.engine.milmmt.status.not_downloaded")
                     : Localizer.GetString("settings.translator.engine.milmmt.status.downloaded"),
                 isSelected,
-                compatibilityHint);
+                compatibilityHint,
+                IsDownloaded: fileInfo != null);
         }
 
         private static string FormatBytes(ulong bytes)

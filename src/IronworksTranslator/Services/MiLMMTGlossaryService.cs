@@ -19,9 +19,10 @@ namespace IronworksTranslator.Services
         private readonly string _cacheFilePath;
         private readonly string _metaFilePath;
         private readonly SemaphoreSlim _refreshLock = new(1, 1);
+        private readonly CancellationTokenSource _disposeCts = new();
         private MiLMMTGlossaryMatcher _matcher = MiLMMTGlossaryMatcher.Empty;
         private string? _cachedETag;
-        private bool _disposed;
+        private int _disposed;
 
         public MiLMMTGlossaryService(BiggsWorker biggsWorker)
             : this(biggsWorker, AppPaths.GlossaryCacheFilePath, AppPaths.GlossaryMetaFilePath)
@@ -78,18 +79,26 @@ namespace IronworksTranslator.Services
 
         public async Task<bool> RefreshAsync(CancellationToken cancellationToken = default)
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposed) != 0)
             {
                 return false;
             }
 
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+            var effectiveToken = linkedCts.Token;
+
             var lockAcquired = false;
             try
             {
-                await _refreshLock.WaitAsync(cancellationToken);
+                await _refreshLock.WaitAsync(effectiveToken).ConfigureAwait(false);
                 lockAcquired = true;
 
-                var result = await _biggsWorker.FetchGlossaryAsync(_cachedETag, cancellationToken);
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    return false;
+                }
+
+                var result = await _biggsWorker.FetchGlossaryAsync(_cachedETag, effectiveToken).ConfigureAwait(false);
                 if (result.Status == BiggsGlossaryFetchStatus.NotModified)
                 {
                     if (!string.IsNullOrWhiteSpace(result.ETag))
@@ -131,7 +140,11 @@ namespace IronworksTranslator.Services
                     parsedMatcher.NpcStyleCount);
                 return true;
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (effectiveToken.IsCancellationRequested)
+            {
+                return false;
+            }
+            catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0)
             {
                 return false;
             }
@@ -153,18 +166,9 @@ namespace IronworksTranslator.Services
         {
             try
             {
-                if (File.Exists(_metaFilePath))
-                {
-                    var metaJson = File.ReadAllText(_metaFilePath, Encoding.UTF8);
-                    var meta = JsonSerializer.Deserialize<GlossaryCacheMetadata>(metaJson);
-                    if (!string.IsNullOrWhiteSpace(meta?.ETag))
-                    {
-                        _cachedETag = meta.ETag;
-                    }
-                }
-
                 if (!File.Exists(_cacheFilePath))
                 {
+                    _cachedETag = null;
                     return;
                 }
 
@@ -172,6 +176,24 @@ namespace IronworksTranslator.Services
                 if (MiLMMTGlossaryMatcher.TryFromJson(rawJson, out var parsedMatcher))
                 {
                     Volatile.Write(ref _matcher, parsedMatcher);
+                    if (File.Exists(_metaFilePath))
+                    {
+                        try
+                        {
+                            var metaJson = File.ReadAllText(_metaFilePath, Encoding.UTF8);
+                            var meta = JsonSerializer.Deserialize<GlossaryCacheMetadata>(metaJson);
+                            if (!string.IsNullOrWhiteSpace(meta?.ETag))
+                            {
+                                _cachedETag = meta.ETag;
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.Warning(ex, "Failed to read MiLMMT glossary metadata from {Path}; continuing without ETag.", _metaFilePath);
+                            _cachedETag = null;
+                        }
+                    }
+
                     Log.Information(
                         "Loaded cached MiLMMT glossary version '{Version}' ({TermCount} terms, {NpcNameCount} NPC names, {NpcStyleCount} NPC styles).",
                         parsedMatcher.Version,
@@ -194,6 +216,8 @@ namespace IronworksTranslator.Services
 
         private void SaveToDiskCache(string rawJson, string? etag, string version)
         {
+            string? tempCachePath = null;
+            string? tempMetaPath = null;
             try
             {
                 var directory = Path.GetDirectoryName(_cacheFilePath);
@@ -202,7 +226,7 @@ namespace IronworksTranslator.Services
                     Directory.CreateDirectory(directory);
                 }
 
-                var tempCachePath = $"{_cacheFilePath}.{Guid.NewGuid():N}.tmp";
+                tempCachePath = $"{_cacheFilePath}.{Guid.NewGuid():N}.tmp";
                 File.WriteAllText(tempCachePath, rawJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 File.Move(tempCachePath, _cacheFilePath, overwrite: true);
 
@@ -212,7 +236,7 @@ namespace IronworksTranslator.Services
                     ETag = etag,
                     UpdatedUtc = DateTimeOffset.UtcNow.ToString("O"),
                 };
-                var tempMetaPath = $"{_metaFilePath}.{Guid.NewGuid():N}.tmp";
+                tempMetaPath = $"{_metaFilePath}.{Guid.NewGuid():N}.tmp";
                 File.WriteAllText(
                     tempMetaPath,
                     JsonSerializer.Serialize(meta),
@@ -223,17 +247,48 @@ namespace IronworksTranslator.Services
             {
                 Log.Warning(ex, "Failed to persist MiLMMT glossary cache to {Path}.", _cacheFilePath);
             }
+            finally
+            {
+                TryDeleteFile(tempCachePath);
+                TryDeleteFile(tempMetaPath);
+            }
         }
 
-        public void Dispose()
+        private static void TryDeleteFile(string? path)
         {
-            if (_disposed)
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return;
             }
 
-            _refreshLock.Dispose();
-            _disposed = true;
+            try
+            {
+                File.Delete(path);
+            }
+            catch
+            {
+                // Ignore temp cleanup failures.
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                _disposeCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                _disposeCts.Dispose();
+            }
         }
 
         private sealed class GlossaryCacheMetadata

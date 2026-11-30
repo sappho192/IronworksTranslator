@@ -47,8 +47,9 @@ namespace IronworksTranslator.Utils.Translator
             """;
 
         private readonly SemaphoreSlim browserSemaphore = new(1, 1);
+        private readonly CancellationTokenSource disposeCts = new();
         private readonly Dictionary<string, PapagoPage> pagesByLanguagePair = [];
-        private bool disposed;
+        private int disposed;
 
         private readonly TranslationLanguageCode[] translationLanguages = [
             TranslationLanguageCode.Japanese, TranslationLanguageCode.English,
@@ -68,6 +69,16 @@ namespace IronworksTranslator.Utils.Translator
 
         public override async Task<string> TranslateAsync(string sentence, TranslationLanguageCode sourceLanguage, TranslationLanguageCode targetLanguage)
         {
+            if (string.IsNullOrWhiteSpace(sentence) || sourceLanguage == targetLanguage)
+            {
+                return sentence;
+            }
+
+            if (Volatile.Read(ref disposed) != 0)
+            {
+                return sentence;
+            }
+
             if (!SupportedSourceLanguages.Contains(sourceLanguage))
             {
                 Log.Error("Unsupported sourceLanguage");
@@ -84,18 +95,18 @@ namespace IronworksTranslator.Utils.Translator
             string? tk = GetLanguageCode(targetLanguage);
             tk ??= "en";
 
+            var lockAcquired = false;
             try
             {
-                await browserSemaphore.WaitAsync().ConfigureAwait(false);
-                string translated;
-                try
+                await browserSemaphore.WaitAsync(disposeCts.Token).ConfigureAwait(false);
+                lockAcquired = true;
+
+                if (Volatile.Read(ref disposed) != 0)
                 {
-                    translated = await RequestTranslate(sentence, sk, tk).ConfigureAwait(false);
+                    return sentence;
                 }
-                finally
-                {
-                    browserSemaphore.Release();
-                }
+
+                var translated = await RequestTranslate(sentence, sk, tk).ConfigureAwait(false);
 
                 if (string.IsNullOrWhiteSpace(translated))
                 {
@@ -110,13 +121,21 @@ namespace IronworksTranslator.Utils.Translator
 
                 ReportTranslationSucceeded();
                 Log.Debug(
-                    "Papago translated. SourceLanguage: {SourceLanguage}, TargetLanguage: {TargetLanguage}, Source: {Source}, Result: {Result}",
+                    "Papago translated. SourceLanguage: {SourceLanguage}, TargetLanguage: {TargetLanguage}, SourceLength: {SourceLength}, ResultLength: {ResultLength}",
                     sourceLanguage,
                     targetLanguage,
-                    sentence,
-                    translated);
+                    sentence.Length,
+                    translated.Length);
 
                 return translated;
+            }
+            catch (OperationCanceledException) when (Volatile.Read(ref disposed) != 0)
+            {
+                return sentence;
+            }
+            catch (ObjectDisposedException) when (Volatile.Read(ref disposed) != 0)
+            {
+                return sentence;
             }
             catch (Exception ex)
             {
@@ -129,31 +148,59 @@ namespace IronworksTranslator.Utils.Translator
                 ReportTranslationFailed(ex);
                 return sentence;
             }
+            finally
+            {
+                if (lockAcquired)
+                {
+                    browserSemaphore.Release();
+                }
+            }
         }
 
         public void Dispose()
         {
-            if (disposed)
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
             {
                 return;
             }
 
-            disposed = true;
-
-            browserSemaphore.Wait();
             try
             {
-                foreach (var page in pagesByLanguagePair.Values)
-                {
-                    page.Browser.Dispose();
-                }
+                disposeCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
 
-                pagesByLanguagePair.Clear();
+            var lockAcquired = false;
+            try
+            {
+                lockAcquired = browserSemaphore.Wait(TimeSpan.FromSeconds(5));
+                if (lockAcquired)
+                {
+                    foreach (var page in pagesByLanguagePair.Values)
+                    {
+                        page.Browser.Dispose();
+                    }
+
+                    pagesByLanguagePair.Clear();
+                }
+                else
+                {
+                    Log.Warning("Timed out waiting for Papago browser semaphore during Dispose.");
+                }
+            }
+            catch (ObjectDisposedException)
+            {
             }
             finally
             {
-                browserSemaphore.Release();
-                browserSemaphore.Dispose();
+                if (lockAcquired)
+                {
+                    browserSemaphore.Release();
+                }
+
+                disposeCts.Dispose();
             }
         }
 
@@ -199,7 +246,14 @@ namespace IronworksTranslator.Utils.Translator
         /// </summary>
         private async Task<PapagoPage> GetReadyPageAsync(string languagePair, string sk, string tk)
         {
-            if (!pagesByLanguagePair.TryGetValue(languagePair, out var page))
+            if (pagesByLanguagePair.TryGetValue(languagePair, out var page) && !page.Browser.IsConnected)
+            {
+                Log.Warning("Papago browser for language pair {LanguagePair} disconnected; discarding before reuse.", languagePair);
+                DiscardPage(languagePair);
+                page = null;
+            }
+
+            if (page == null)
             {
                 Log.Debug("Creating Papago browser for language pair {LanguagePair}", languagePair);
                 page = new PapagoPage(await WebBrowser.CreateAsync().ConfigureAwait(false));

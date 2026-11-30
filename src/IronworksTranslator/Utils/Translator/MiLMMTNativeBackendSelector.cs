@@ -116,8 +116,23 @@ namespace IronworksTranslator.Utils.Translator
                 var standardErrorTask = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(ProbeTimeoutMilliseconds))
                 {
-                    process.Kill(true);
-                    process.WaitForExit();
+                    try
+                    {
+                        process.Kill(true);
+                        process.WaitForExit();
+                    }
+                    catch
+                    {
+                    }
+
+                    try
+                    {
+                        Task.WaitAll([standardOutputTask, standardErrorTask], TimeSpan.FromSeconds(1));
+                    }
+                    catch
+                    {
+                    }
+
                     Log.Warning(
                         "MiLMMT {DevicePriority} native probe timed out after {TimeoutMilliseconds} ms.",
                         devicePriority,

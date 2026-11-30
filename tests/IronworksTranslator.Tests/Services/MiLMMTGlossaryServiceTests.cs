@@ -142,6 +142,61 @@ public class MiLMMTGlossaryServiceTests
         }
     }
 
+    [Fact]
+    public async Task RefreshAsync_IgnoresOrphanedMetaETagWhenCacheBodyIsMissing()
+    {
+        var tempDir = CreateTempDirectory();
+        var cachePath = Path.Combine(tempDir, "glossary.json");
+        var metaPath = Path.Combine(tempDir, "glossary.meta.json");
+        string? observedIfNoneMatch = "sentinel";
+
+        try
+        {
+            // Only meta file exists; glossary.json is missing.
+            File.WriteAllText(metaPath, """{"Version":"2026-11-27.1","ETag":"\"sha256:v1\""}""");
+
+            using var handler = new DelegateHttpMessageHandler((request, _) =>
+            {
+                var url = request.RequestUri!.ToString();
+                if (url == "https://pointer.test/database.json")
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""{"endpoints":[{"name":"current","url":"https://worker.test","protocol":"https","port":443}]}"""),
+                    });
+                }
+
+                if (url == "https://worker.test/v2/glossary")
+                {
+                    observedIfNoneMatch = request.Headers.IfNoneMatch.FirstOrDefault()?.ToString();
+                    var ok = new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(GlossaryPayloadV1),
+                    };
+                    ok.Headers.ETag = new EntityTagHeaderValue("\"sha256:v1\"");
+                    return Task.FromResult(ok);
+                }
+
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            });
+
+            using var httpClient = new HttpClient(handler);
+            using var worker = new BiggsWorker(httpClient, "https://pointer.test/database.json");
+            using var service = new MiLMMTGlossaryService(worker, cachePath, metaPath);
+
+            var ok = await service.RefreshAsync(TestContext.Current.CancellationToken);
+
+            Assert.True(ok);
+            Assert.Null(observedIfNoneMatch);
+            Assert.Equal("2026-11-27.1", service.CurrentVersion);
+            Assert.Equal(1, service.TermCount);
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static string CreateTempDirectory()
     {
         var directory = Path.Combine(

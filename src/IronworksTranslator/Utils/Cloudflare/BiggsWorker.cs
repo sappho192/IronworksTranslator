@@ -39,13 +39,16 @@ namespace IronworksTranslator.Utils.Cloudflare
     {
         public const string DefaultPointerUrl = "https://hermes.sapphosound.com/database.json";
 
+        private const int MaxLoggedErrorBodyLength = 512;
+
         private readonly HttpClient _httpClient;
         private readonly bool _ownsHttpClient;
         private readonly CloudflareWorkerHttpClient _cloudflareClient;
         private readonly string _pointerUrl;
         private readonly SemaphoreSlim _endpointLock = new(1, 1);
+        private readonly CancellationTokenSource _disposeCts = new();
         private BiggsEndPoint? _endpoint;
-        private bool _disposed;
+        private int _disposed;
 
         public BiggsWorker() : this(null, DefaultPointerUrl)
         {
@@ -58,6 +61,7 @@ namespace IronworksTranslator.Utils.Cloudflare
                 var handler = new SocketsHttpHandler
                 {
                     AutomaticDecompression = DecompressionMethods.All,
+                    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
                 };
                 _httpClient = new HttpClient(handler, disposeHandler: true)
                 {
@@ -144,8 +148,11 @@ namespace IronworksTranslator.Utils.Cloudflare
                     return BiggsSubmitResult.Ok();
                 }
 
-                var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-                Log.Error("BiggsWorker report submission failed with {StatusCode}: {Body}", response.StatusCode, responseBody);
+                var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var truncatedBody = responseBody.Length > MaxLoggedErrorBodyLength
+                    ? $"{responseBody[..MaxLoggedErrorBodyLength]}..."
+                    : responseBody;
+                Log.Error("BiggsWorker report submission failed with {StatusCode}: {Body}", response.StatusCode, truncatedBody);
                 return BiggsSubmitResult.Failed($"HTTP {(int)response.StatusCode}");
             }
             catch (CloudflareWorkerException ex)
@@ -271,27 +278,45 @@ namespace IronworksTranslator.Utils.Cloudflare
 
         private async Task<BiggsEndPoint?> ResolveEndpointAsync(CancellationToken cancellationToken)
         {
-            if (_endpoint != null)
+            if (Volatile.Read(ref _disposed) != 0)
             {
-                return _endpoint;
+                return null;
             }
 
-            await _endpointLock.WaitAsync(cancellationToken);
+            var cached = Volatile.Read(ref _endpoint);
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+            var effectiveToken = linkedCts.Token;
+
+            var lockAcquired = false;
             try
             {
-                if (_endpoint != null)
+                await _endpointLock.WaitAsync(effectiveToken).ConfigureAwait(false);
+                lockAcquired = true;
+
+                if (Volatile.Read(ref _disposed) != 0)
                 {
-                    return _endpoint;
+                    return null;
                 }
 
-                using var response = await _httpClient.GetAsync(_pointerUrl, cancellationToken);
+                cached = Volatile.Read(ref _endpoint);
+                if (cached != null)
+                {
+                    return cached;
+                }
+
+                using var response = await _httpClient.GetAsync(_pointerUrl, effectiveToken).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
                     Log.Error("Failed to fetch endpoint list from {PointerUrl}: {StatusCode}", _pointerUrl, response.StatusCode);
                     return null;
                 }
 
-                var responseStr = await response.Content.ReadAsStringAsync(cancellationToken);
+                var responseStr = await response.Content.ReadAsStringAsync(effectiveToken).ConfigureAwait(false);
                 var endpointList = JsonSerializer.Deserialize<BiggsEndPointList>(responseStr);
                 var current = endpointList?.endpoints?.FirstOrDefault(
                     endpoint => string.Equals(endpoint.name, "current", StringComparison.OrdinalIgnoreCase));
@@ -301,17 +326,29 @@ namespace IronworksTranslator.Utils.Cloudflare
                     return null;
                 }
 
-                _endpoint = current;
-                return _endpoint;
+                Volatile.Write(ref _endpoint, current);
+                return current;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException) when (effectiveToken.IsCancellationRequested)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+
+                return null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 Log.Error(ex, "Failed to resolve BiggsWorker endpoint from {PointerUrl}.", _pointerUrl);
                 return null;
             }
             finally
             {
-                _endpointLock.Release();
+                if (lockAcquired)
+                {
+                    _endpointLock.Release();
+                }
             }
         }
 
@@ -339,18 +376,27 @@ namespace IronworksTranslator.Utils.Cloudflare
 
         public void Dispose()
         {
-            if (_disposed)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
                 return;
             }
 
-            _endpointLock.Dispose();
+            try
+            {
+                _disposeCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                _disposeCts.Dispose();
+            }
+
             if (_ownsHttpClient)
             {
                 _httpClient.Dispose();
             }
-
-            _disposed = true;
         }
     }
 }

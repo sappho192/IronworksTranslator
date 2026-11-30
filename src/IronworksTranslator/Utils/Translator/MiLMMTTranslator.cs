@@ -34,6 +34,7 @@ namespace IronworksTranslator.Utils.Translator
 
         private readonly MiLMMTGlossaryService? glossaryService;
         private readonly SemaphoreSlim inferenceLock = new(1, 1);
+        private readonly CancellationTokenSource disposeCts = new();
         private readonly BoundedTranslationCache<TranslationCacheKey> translationCache = new(
             TranslationCacheCapacity,
             TimeSpan.FromMinutes(5));
@@ -42,7 +43,8 @@ namespace IronworksTranslator.Utils.Translator
         private string? loadedModelPath;
         private LocalModelDevicePriority? loadedDevicePriority;
         private MiLMMTInferenceProfile? loadedInferenceProfile;
-        private bool disposed;
+        private Task? startupNativeBackendTask;
+        private int disposed;
 
         public MiLMMTTranslator() : this(null)
         {
@@ -58,14 +60,24 @@ namespace IronworksTranslator.Utils.Translator
 
         internal void ConfigureNativeBackendAtStartup()
         {
-            try
+            if (Volatile.Read(ref disposed) != 0)
             {
-                _ = ConfigureNativeLibrary(GetDevicePriority());
+                return;
             }
-            catch (Exception ex)
+
+            var requestedPriority = GetDevicePriority();
+            var probeTask = Task.Run(() =>
             {
-                Log.Error(ex, "Failed to configure the MiLMMT native backend at startup.");
-            }
+                try
+                {
+                    _ = ConfigureNativeLibrary(requestedPriority);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Failed to configure the MiLMMT native backend at startup.");
+                }
+            });
+            Interlocked.CompareExchange(ref startupNativeBackendTask, probeTask, null);
         }
 
         public override string Translate(
@@ -87,13 +99,14 @@ namespace IronworksTranslator.Utils.Translator
             MiLMMTTranslationKind requestKind,
             string? speakerName = null)
         {
-            return TranslateAsync(
+            // Run on the thread pool so synchronous callers on the UI thread cannot deadlock.
+            return Task.Run(() => TranslateAsync(
                 input,
                 sourceLanguage,
                 targetLanguage,
                 requestKind,
                 cancellationToken: default,
-                speakerName: speakerName).GetAwaiter().GetResult();
+                speakerName: speakerName)).GetAwaiter().GetResult();
         }
 
         public override async Task<string> TranslateAsync(
@@ -105,7 +118,7 @@ namespace IronworksTranslator.Utils.Translator
                 input,
                 sourceLanguage,
                 targetLanguage,
-                MiLMMTTranslationKind.Manual);
+                MiLMMTTranslationKind.Manual).ConfigureAwait(false);
         }
 
         public async Task<string> TranslateAsync(
@@ -117,6 +130,11 @@ namespace IronworksTranslator.Utils.Translator
             string? speakerName = null)
         {
             if (string.IsNullOrWhiteSpace(input) || sourceLanguage == targetLanguage)
+            {
+                return input;
+            }
+
+            if (Volatile.Read(ref disposed) != 0)
             {
                 return input;
             }
@@ -192,11 +210,37 @@ namespace IronworksTranslator.Utils.Translator
                 return cachedOutput;
             }
 
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disposeCts.Token);
+            var effectiveToken = linkedCts.Token;
+
+            var pendingProbe = Volatile.Read(ref startupNativeBackendTask);
+            if (pendingProbe != null && !pendingProbe.IsCompleted)
+            {
+                try
+                {
+                    await pendingProbe.WaitAsync(effectiveToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (effectiveToken.IsCancellationRequested)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+
+                    return input;
+                }
+            }
+
             var lockAcquired = false;
             try
             {
-                await inferenceLock.WaitAsync(cancellationToken);
+                await inferenceLock.WaitAsync(effectiveToken).ConfigureAwait(false);
                 lockAcquired = true;
+
+                if (Volatile.Read(ref disposed) != 0)
+                {
+                    return input;
+                }
 
                 if (translationCache.TryGet(cacheKey, out cachedOutput))
                 {
@@ -224,11 +268,11 @@ namespace IronworksTranslator.Utils.Translator
 
                 var prompt = RenderPrompt(sourceLanguage, targetLanguage, input, matchedTerms, styleHint);
                 var inferenceParams = CreateInferenceParams(maxTokens);
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(effectiveToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds));
                 var generated = new List<string>();
 
-                await foreach (var chunk in executor!.InferAsync(prompt, inferenceParams, timeout.Token))
+                await foreach (var chunk in executor!.InferAsync(prompt, inferenceParams, timeout.Token).ConfigureAwait(false))
                 {
                     generated.Add(chunk);
                 }
@@ -252,6 +296,10 @@ namespace IronworksTranslator.Utils.Translator
                     "MiLMMT {RequestKind} translation was cancelled before completion.",
                     requestKind);
                 throw;
+            }
+            catch (OperationCanceledException) when (Volatile.Read(ref disposed) != 0)
+            {
+                return input;
             }
             catch (Exception ex)
             {
@@ -577,36 +625,81 @@ namespace IronworksTranslator.Utils.Translator
 
         public async Task UnloadModelIfLoadedAsync(string filePath, CancellationToken cancellationToken = default)
         {
-            if (disposed || string.IsNullOrWhiteSpace(filePath))
+            if (Volatile.Read(ref disposed) != 0 || string.IsNullOrWhiteSpace(filePath))
             {
                 return;
             }
 
-            await inferenceLock.WaitAsync(cancellationToken);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, disposeCts.Token);
+            var lockAcquired = false;
             try
             {
+                await inferenceLock.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+                lockAcquired = true;
+
+                if (Volatile.Read(ref disposed) != 0)
+                {
+                    return;
+                }
+
                 if (string.Equals(loadedModelPath, filePath, StringComparison.OrdinalIgnoreCase))
                 {
                     Log.Information("Unloading MiLMMT model before file removal: {ModelPath}", filePath);
                     UnloadModel();
                 }
             }
+            catch (OperationCanceledException) when (Volatile.Read(ref disposed) != 0)
+            {
+            }
             finally
             {
-                inferenceLock.Release();
+                if (lockAcquired)
+                {
+                    inferenceLock.Release();
+                }
             }
         }
 
         public void Dispose()
         {
-            if (disposed)
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
             {
                 return;
             }
 
-            inferenceLock.Dispose();
-            UnloadModel();
-            disposed = true;
+            try
+            {
+                disposeCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            var lockAcquired = false;
+            try
+            {
+                lockAcquired = inferenceLock.Wait(TimeSpan.FromSeconds(5));
+                if (lockAcquired)
+                {
+                    UnloadModel();
+                }
+                else
+                {
+                    Log.Warning("Timed out waiting for MiLMMT inference lock during Dispose; skipping unsafe native unload.");
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            finally
+            {
+                if (lockAcquired)
+                {
+                    inferenceLock.Release();
+                }
+
+                disposeCts.Dispose();
+            }
         }
 
         private void UnloadModel()

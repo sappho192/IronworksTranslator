@@ -9,20 +9,24 @@ namespace IronworksTranslator.Utils
     public sealed class WebBrowser : IDisposable
     {
         private static readonly TimeSpan DefaultOperationTimeout = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan DisposeCloseTimeout = TimeSpan.FromSeconds(2);
+        private static readonly Lazy<Task> EnsureBrowserDownloadedTask = new(
+            () => new BrowserFetcher().DownloadAsync(PuppeteerSharp.BrowserData.Chrome.DefaultBuildId),
+            LazyThreadSafetyMode.ExecutionAndPublication);
 
         private IBrowser? browser;
         private IPage? webPage;
         private readonly object lockObj = new();
-        private bool disposed;
+        private int disposed;
 
         private WebBrowser()
         {
         }
 
-        ~WebBrowser()
-        {
-            Dispose();
-        }
+        public bool IsConnected =>
+            Volatile.Read(ref disposed) == 0
+            && browser is { IsClosed: false }
+            && webPage is { IsClosed: false };
 
         public static async Task<WebBrowser> CreateAsync()
         {
@@ -30,9 +34,7 @@ namespace IronworksTranslator.Utils
             try
             {
                 // DefaultBuildId will be updated when upgrading the PuppeteerSharp.
-                await new BrowserFetcher()
-                    .DownloadAsync(PuppeteerSharp.BrowserData.Chrome.DefaultBuildId)
-                    .ConfigureAwait(false);
+                await EnsureBrowserDownloadedTask.Value.ConfigureAwait(false);
                 webBrowser.browser = await Puppeteer.LaunchAsync(new LaunchOptions
                 {
                     Args = [
@@ -47,8 +49,7 @@ namespace IronworksTranslator.Utils
             }
             catch
             {
-                // The caller never receives this instance, so close the launched Chromium now
-                // instead of leaking it until the finalizer runs.
+                // The caller never receives this instance, so close the launched Chromium now.
                 webBrowser.Dispose();
                 throw;
             }
@@ -56,28 +57,82 @@ namespace IronworksTranslator.Utils
 
         public void Dispose()
         {
-            if (disposed)
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
             {
                 return;
             }
 
-            disposed = true;
+            IPage? pageToDispose;
+            IBrowser? browserToDispose;
             lock (lockObj)
             {
-                try
-                {
-                    webPage?.CloseAsync().GetAwaiter().GetResult();
-                    browser?.CloseAsync().GetAwaiter().GetResult();
-                }
-                catch
-                {
-                }
-
-                webPage?.Dispose();
-                browser?.Dispose();
+                pageToDispose = webPage;
+                browserToDispose = browser;
+                webPage = null;
+                browser = null;
             }
 
-            GC.SuppressFinalize(this);
+            CloseWithTimeout(pageToDispose, browserToDispose);
+        }
+
+        private static void CloseWithTimeout(IPage? pageToDispose, IBrowser? browserToDispose)
+        {
+            if (pageToDispose == null && browserToDispose == null)
+            {
+                return;
+            }
+
+            try
+            {
+                var closeTask = Task.Run(async () =>
+                {
+                    try
+                    {
+                        if (pageToDispose != null)
+                        {
+                            await pageToDispose.CloseAsync().ConfigureAwait(false);
+                        }
+                    }
+                    catch
+                    {
+                    }
+
+                    try
+                    {
+                        if (browserToDispose != null)
+                        {
+                            await browserToDispose.CloseAsync().ConfigureAwait(false);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                });
+
+                if (!closeTask.Wait(DisposeCloseTimeout))
+                {
+                    Log.Warning("Timed out closing headless Chromium after {TimeoutSeconds}s; terminating process.", DisposeCloseTimeout.TotalSeconds);
+                    try
+                    {
+                        var process = browserToDispose?.Process;
+                        if (process != null && !process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+            catch
+            {
+            }
+            finally
+            {
+                try { pageToDispose?.Dispose(); } catch { }
+                try { browserToDispose?.Dispose(); } catch { }
+            }
         }
 
         /// <summary>
@@ -143,8 +198,14 @@ namespace IronworksTranslator.Utils
             }).ConfigureAwait(false);
             await editor.FocusAsync().ConfigureAwait(false);
             await page.Keyboard.DownAsync("Control").ConfigureAwait(false);
-            await page.Keyboard.PressAsync("A").ConfigureAwait(false);
-            await page.Keyboard.UpAsync("Control").ConfigureAwait(false);
+            try
+            {
+                await page.Keyboard.PressAsync("A").ConfigureAwait(false);
+            }
+            finally
+            {
+                await page.Keyboard.UpAsync("Control").ConfigureAwait(false);
+            }
             await page.Keyboard.PressAsync("Backspace").ConfigureAwait(false);
             if (!string.IsNullOrEmpty(text))
             {
@@ -155,7 +216,7 @@ namespace IronworksTranslator.Utils
 
         private IPage GetPage()
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref disposed) != 0, this);
             return webPage ?? throw new InvalidOperationException("Browser page is not initialized.");
         }
     }
