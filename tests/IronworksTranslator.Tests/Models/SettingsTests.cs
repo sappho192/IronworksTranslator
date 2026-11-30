@@ -5,6 +5,7 @@ using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Settings;
 using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Utils;
+using System.IO;
 using Wpf.Ui.Appearance;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -746,6 +747,46 @@ public class SettingsTests
             Assert.True(IronworksSettings.IsAutoSaveSuppressed);
         }
         Assert.False(IronworksSettings.IsAutoSaveSuppressed);
+    }
+
+    [Fact]
+    public void FlushPendingSave_WriteFailure_KeepsPendingChangeForRetry()
+    {
+        var tempDirectory = Path.Combine(Path.GetTempPath(), $"ironworks-settings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDirectory);
+        try
+        {
+            // A regular file used as a parent directory makes the settings write fail deterministically.
+            var blockingFile = Path.Combine(tempDirectory, "not-a-directory");
+            File.WriteAllText(blockingFile, string.Empty);
+            var failingPath = Path.Combine(blockingFile, "settings.yaml");
+            var validPath = Path.Combine(tempDirectory, "settings.yaml");
+
+            var settings = IronworksSettings.DeserializeSettings("""
+                ui_settings:
+                  is_tos_displayed: true
+                chat_ui_settings:
+                  font: KoPubWorld Dotum
+                translator_settings:
+                  translator_engine: Papago
+                channel_settings:
+                  preset_name: Retry
+                """);
+
+            IronworksSettings.EnqueuePendingSave(settings);
+            IronworksSettings.FlushPendingSave(failingPath);
+
+            Assert.True(IronworksSettings.HasPendingDeferredSave);
+
+            IronworksSettings.FlushPendingSave(validPath);
+
+            Assert.False(IronworksSettings.HasPendingDeferredSave);
+            Assert.Contains("preset_name: Retry", File.ReadAllText(validPath));
+        }
+        finally
+        {
+            Directory.Delete(tempDirectory, recursive: true);
+        }
     }
 
     [Fact]

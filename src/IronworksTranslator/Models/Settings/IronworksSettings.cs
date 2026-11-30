@@ -16,7 +16,10 @@ namespace IronworksTranslator.Models.Settings
     {
         private static readonly object SettingsFileLock = new();
         private static readonly TimeSpan DeferredSaveDebounce = TimeSpan.FromMilliseconds(250);
+        private static readonly TimeSpan DeferredSaveRetryDelay = TimeSpan.FromSeconds(2);
+        private const int MaxDeferredSaveRetries = 3;
         private static Timer? _deferredSaveTimer;
+        private static int _deferredSaveFailureCount;
         private static IronworksSettings? _pendingDeferredSaveSettings;
         private static int _autoSaveSuppressionDepth;
 
@@ -147,13 +150,26 @@ namespace IronworksTranslator.Models.Settings
 
             lock (SettingsFileLock)
             {
-                _pendingDeferredSaveSettings = settings;
+                EnqueuePendingSave(settings);
                 _deferredSaveTimer ??= new Timer(OnDeferredSaveTimerTick, null, Timeout.Infinite, Timeout.Infinite);
                 _deferredSaveTimer.Change(DeferredSaveDebounce, Timeout.InfiniteTimeSpan);
             }
         }
 
+        internal static void EnqueuePendingSave(IronworksSettings settings)
+        {
+            lock (SettingsFileLock)
+            {
+                _pendingDeferredSaveSettings = settings;
+            }
+        }
+
         public static void FlushPendingSave()
+        {
+            FlushPendingSave(AppPaths.SettingsFilePath);
+        }
+
+        internal static void FlushPendingSave(string settingsFilePath)
         {
             lock (SettingsFileLock)
             {
@@ -168,18 +184,67 @@ namespace IronworksTranslator.Models.Settings
                 try
                 {
                     WriteSettingsFile(
-                        AppPaths.SettingsFilePath,
+                        settingsFilePath,
                         SerializeSettings(pending));
+                    _deferredSaveFailureCount = 0;
                 }
                 catch (Exception ex)
                 {
-                    Log.Error(ex, "Failed to flush pending settings save.");
+                    _deferredSaveFailureCount++;
+                    if (_deferredSaveFailureCount <= MaxDeferredSaveRetries)
+                    {
+                        // Keep the change instead of silently dropping it; a newer request wins if one arrived.
+                        Log.Warning(
+                            ex,
+                            "Failed to flush pending settings save (attempt {Attempt}); retrying in {RetryDelay}.",
+                            _deferredSaveFailureCount,
+                            DeferredSaveRetryDelay);
+                        _pendingDeferredSaveSettings ??= pending;
+                        _deferredSaveTimer?.Change(DeferredSaveRetryDelay, Timeout.InfiniteTimeSpan);
+                    }
+                    else
+                    {
+                        Log.Error(
+                            ex,
+                            "Failed to flush pending settings save after {Attempts} attempts; the change will be saved with the next settings change.",
+                            _deferredSaveFailureCount);
+                        _deferredSaveFailureCount = 0;
+                    }
+                }
+            }
+        }
+
+        internal static bool HasPendingDeferredSave
+        {
+            get
+            {
+                lock (SettingsFileLock)
+                {
+                    return _pendingDeferredSaveSettings != null;
                 }
             }
         }
 
         private static void OnDeferredSaveTimerTick(object? state)
         {
+            // Serialize on the UI thread: settings objects are mutated there, so serializing them from the
+            // timer thread can observe a collection mid-change and fail or write a torn snapshot.
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+            {
+                try
+                {
+                    dispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.Background,
+                        new Action(FlushPendingSave));
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, "Failed to marshal deferred settings save to the UI thread; saving on the timer thread.");
+                }
+            }
+
             FlushPendingSave();
         }
 

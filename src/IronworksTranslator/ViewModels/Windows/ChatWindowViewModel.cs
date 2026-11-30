@@ -226,9 +226,20 @@ namespace IronworksTranslator.ViewModels.Windows
                 ? MiLMMTModelProfiles.GetEffectiveCurrent()
                 : null;
 
+            // Each chat is isolated like ProcessSingleChatAsync: one failing item must not drop the rest of the burst.
             for (var i = 0; i < chats.Count; i++)
             {
-                var item = TryPrepareChatItem(chats[i], targetLanguage);
+                PreparedChatItem? item;
+                try
+                {
+                    item = TryPrepareChatItem(chats[i], targetLanguage);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Error while preparing chat message in micro-batch");
+                    continue;
+                }
+
                 if (item == null)
                 {
                     continue;
@@ -256,49 +267,68 @@ namespace IronworksTranslator.ViewModels.Windows
 
             if (batchRequests.Count > 0)
             {
-                var translated = await _translationDispatcher
-                    .TranslateBatchAsync(batchRequests, engine, CancellationToken.None)
-                    .ConfigureAwait(false);
-                for (var r = 0; r < requestItemIndices.Count && r < translated.Count; r++)
+                try
                 {
-                    var item = prepared[requestItemIndices[r]];
-                    item.Text.TranslatedText = translated[r];
-                    PopulateTranslationMetadata(item.Text, engine, modelProfile);
+                    var translated = await _translationDispatcher
+                        .TranslateBatchAsync(batchRequests, engine, CancellationToken.None)
+                        .ConfigureAwait(false);
+                    for (var r = 0; r < requestItemIndices.Count && r < translated.Count; r++)
+                    {
+                        var item = prepared[requestItemIndices[r]];
+                        item.Text.TranslatedText = translated[r];
+                        PopulateTranslationMetadata(item.Text, engine, modelProfile);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Show the burst untranslated instead of losing every message in it.
+                    Log.Error(ex, "Error while translating chat micro-batch ({Count} items); showing original text.", batchRequests.Count);
                 }
             }
 
             for (var i = 0; i < prepared.Count; i++)
             {
                 var item = prepared[i];
-                if (item.IsDialogueWindowItem)
+                try
                 {
-                    item.Text.Author = await TranslateDialogueSpeakerAsync(
-                        item.Text.Author,
-                        item.SourceLanguage,
-                        CancellationToken.None);
-                    var dialogueEntry = CreateDialogueEntry(item.Text);
-                    await InvokeOnUiThreadAsync(() =>
-                    {
-                        App.GetService<DialogueWindow>()?.PushDialogueTextBox(dialogueEntry, item.Text);
-                    });
+                    await DeliverPreparedChatItemAsync(item);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Error while displaying chat message from micro-batch");
+                }
+            }
+        }
+
+        private async Task DeliverPreparedChatItemAsync(PreparedChatItem item)
+        {
+            if (item.IsDialogueWindowItem)
+            {
+                item.Text.Author = await TranslateDialogueSpeakerAsync(
+                    item.Text.Author,
+                    item.SourceLanguage,
+                    CancellationToken.None);
+                var dialogueEntry = CreateDialogueEntry(item.Text);
+                await InvokeOnUiThreadAsync(() =>
+                {
+                    App.GetService<DialogueWindow>()?.PushDialogueTextBox(dialogueEntry, item.Text);
+                });
+                return;
+            }
+
+            await InvokeOnUiThreadAsync(() =>
+            {
+                if (string.IsNullOrEmpty(item.Author))
+                {
+                    AddMessage(item.Text, item.Channel);
                 }
                 else
                 {
-                    await InvokeOnUiThreadAsync(() =>
-                    {
-                        if (string.IsNullOrEmpty(item.Author))
-                        {
-                            AddMessage(item.Text, item.Channel);
-                        }
-                        else
-                        {
-                            AddMessage(item.Text, item.Channel, item.Author);
-                        }
-
-                        Diet();
-                    });
+                    AddMessage(item.Text, item.Channel, item.Author);
                 }
-            }
+
+                Diet();
+            });
         }
 
         private PreparedChatItem? TryPrepareChatItem(ChatLogItem chat, ClientLanguage targetLanguage)
