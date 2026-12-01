@@ -172,6 +172,31 @@ LATIN_NOISY_SINGLE_WORD_CATEGORIES = frozenset({
     "weather",
 })
 
+# Multi-word English UI/Completion phrases that are ordinary idioms or greetings
+# (e.g. "Hand Over" -> "건네주기" hijacking "making gil hand over fist", "over there" -> "저쪽").
+LATIN_NOISY_MULTIWORD_UI_PHRASES = frozenset({
+    "all right!",
+    "any time",
+    "good evening!",
+    "good game!",
+    "good job!",
+    "good luck!",
+    "good morning!",
+    "good night!",
+    "good omen",
+    "hand over",
+    "in production.",
+    "in progress:",
+    "no matches.",
+    "no results.",
+    "no thanks.",
+    "not available",
+    "not available.",
+    "over there",
+    "very easy",
+    "very high",
+})
+
 # Common English dictionary words that exist as FFXIV PlaceName rows (or article-stripped "The ..."
 # aliases) and cause severe false-positive overrides in ordinary English dialogue (e.g. "stern faces"
 # matching "Stern => 위층", "in silence" matching "Silence => 고요한 얼음 동굴").
@@ -448,6 +473,13 @@ def extract_datamining_terms(
                     if is_single_word and spec.category in LATIN_NOISY_SINGLE_WORD_CATEGORIES:
                         include_runtime = False
                         drop_counts[f"runtime_latin_single:{spec.category}"] += 1
+                    elif (
+                        src_lang == "en"
+                        and spec.category in ("addon_ui", "completion")
+                        and src_clean.casefold() in LATIN_NOISY_MULTIWORD_UI_PHRASES
+                    ):
+                        include_runtime = False
+                        drop_counts["runtime_latin_multiword_ui_noise"] += 1
                     elif src_lang == "en" and spec.category == "place_name" and src_clean.casefold() in PLACE_NAME_EN_STOPWORDS:
                         include_runtime = False
                         drop_counts["runtime_place_name_en_stopword"] += 1

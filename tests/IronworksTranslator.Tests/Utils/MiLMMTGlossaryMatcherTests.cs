@@ -324,4 +324,44 @@ public class MiLMMTGlossaryMatcherTests
             "Look at those arts and aetheryteships.");
         Assert.Empty(noFalseHits);
     }
+
+    [Fact]
+    public void Match_EnforcesExactCaseForAllUppercaseEnglishAcronyms()
+    {
+        const string acronymJson = """
+            {
+              "version": "2026-12-01.1",
+              "pairs": {
+                "English->Korean": [
+                  { "source": "GATE", "target": "돌발 게임" },
+                  { "source": "FATE", "target": "돌발 임무" },
+                  { "source": "P'tahjha", "target": "페타쟈" }
+                ]
+              }
+            }
+            """;
+
+        var matcher = MiLMMTGlossaryMatcher.FromJson(acronymJson);
+
+        // Ordinary prose "Gate" / "fate" must NOT trigger all-caps acronyms GATE / FATE
+        var proseMatches = matcher.Match(
+            TranslationLanguageCode.English,
+            TranslationLanguageCode.Korean,
+            "Uplander walks to Gate of Mealvaan to meet her fate with P'tahjha.");
+        Assert.Equal(
+            [new MiLMMTGlossaryTerm("P'tahjha", "페타쟈")],
+            proseMatches);
+
+        // True all-caps GATE / FATE / FATEs match cleanly
+        var acronymMatches = matcher.Match(
+            TranslationLanguageCode.English,
+            TranslationLanguageCode.Korean,
+            "Gold Saucer GATE starts soon, then join the FATEs in Thavnair!");
+        Assert.Equal(
+            [
+                new MiLMMTGlossaryTerm("GATE", "돌발 게임"),
+                new MiLMMTGlossaryTerm("FATE", "돌발 임무"),
+            ],
+            acronymMatches);
+    }
 }

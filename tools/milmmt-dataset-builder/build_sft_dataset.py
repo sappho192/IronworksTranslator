@@ -241,6 +241,17 @@ _KO_TRAILING_SUFFIXES: tuple[str, ...] = (
 )
 
 
+def _is_all_uppercase_acronym(text: str) -> bool:
+    """Return True for all-caps ASCII acronyms (e.g. 'GATE', 'FATE', 'G.A.T.E.') that must match case-sensitively."""
+    upper_count = 0
+    for ch in text:
+        if "a" <= ch <= "z":
+            return False
+        if "A" <= ch <= "Z":
+            upper_count += 1
+    return upper_count >= 2
+
+
 def _has_allowed_korean_suffix_boundary(text: str, suffix_start: int) -> bool:
     remaining = text[suffix_start:]
     for suffix in _KO_TRAILING_SUFFIXES:
@@ -372,32 +383,37 @@ class FastGlossaryMatcher:
         used_sources: set[str] = set()
 
         for term_src, term_tgt, cat, _ in candidates:
-            needle = term_src.casefold() if is_latin else term_src
-            if needle in used_sources:
+            requires_exact_case = is_latin and _is_all_uppercase_acronym(term_src)
+            dedup_key = term_src.casefold() if is_latin else term_src
+            if dedup_key in used_sources:
                 continue
             tgt_needle = term_tgt.casefold() if dst_lang in ("en", "de", "fr") else term_tgt
             if tgt_needle not in tgt_hay:
                 continue
 
+            search_hay = source_text if requires_exact_case else hay
+            needle = term_src if requires_exact_case else (term_src.casefold() if is_latin else term_src)
             start_pos = 0
             found_span = None
             while True:
-                idx = hay.find(needle, start_pos)
+                idx = search_hay.find(needle, start_pos)
                 if idx < 0:
                     break
                 end = idx + len(needle)
                 start_pos = idx + 1
                 if is_latin:
-                    if idx > 0 and hay[idx - 1].isalnum():
+                    if idx > 0 and search_hay[idx - 1].isalnum():
                         continue
-                    if end < len(hay) and hay[end].isalnum():
+                    if end < len(search_hay) and search_hay[end].isalnum():
                         if src_lang == "en" and len(needle) >= 4:
-                            if hay[end] == "s" and (end + 1 == len(hay) or not hay[end + 1].isalnum()):
+                            if search_hay[end].lower() == "s" and (
+                                end + 1 == len(search_hay) or not search_hay[end + 1].isalnum()
+                            ):
                                 end += 1
                             elif (
-                                hay[end : end + 2] == "es"
-                                and (end + 2 == len(hay) or not hay[end + 2].isalnum())
-                                and needle[-1] in ("s", "x", "z", "h")
+                                search_hay[end : end + 2].lower() == "es"
+                                and (end + 2 == len(search_hay) or not search_hay[end + 2].isalnum())
+                                and needle[-1].lower() in ("s", "x", "z", "h")
                             ):
                                 end += 2
                             else:
@@ -422,7 +438,7 @@ class FastGlossaryMatcher:
 
             if found_span:
                 used_spans.append(found_span)
-                used_sources.add(needle)
+                used_sources.add(dedup_key)
                 matches.append((term_src, term_tgt, cat))
                 if len(matches) >= limit:
                     break

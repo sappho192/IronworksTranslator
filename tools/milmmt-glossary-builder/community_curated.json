@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-28.2",
+  "version": "2026-12-01.1",
   "policy": "Global-server (JP/EN) transliteration and player terminology preferred for global-server communication; KR official alternatives are recorded in 'kr_official' when they diverge. Excludes encyclopedia explanations, generic Japanese words, unprompted politeness, and position codes (D1-D4, H1-H2).",
   "pairs": {
     "Japanese->Korean": [
@@ -347,7 +347,9 @@
       {"source": "Housing", "target": "하우징", "category": "system_core"},
       {"source": "Minion", "target": "꼬마 친구", "category": "system_core"},
       {"source": "FATE", "target": "돌발 임무", "category": "system_core"},
-      {"source": "GATE", "target": "돌발 게임", "category": "system_core"}
+      {"source": "GATE", "target": "돌발 게임", "category": "system_core"},
+      {"source": "Gate of Mealvaan", "target": "멜반 세관공사", "category": "lore_proper"},
+      {"source": "Sweetnix", "target": "스위트닉스", "category": "lore_proper"}
     ]
   }
 }

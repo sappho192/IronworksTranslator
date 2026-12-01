@@ -148,8 +148,8 @@ class BuildGlossaryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for rel, content in [
-                ("csv/en/Addon.csv", "#,Text\n1,Excellent\n2,Duty Support\n"),
-                ("csv/ko/csv/Addon.csv", "#,Text\n1,최고품질\n2,임무 지원\n"),
+                ("csv/en/Addon.csv", "#,Text\n1,Excellent\n2,Duty Support\n3,Hand Over\n"),
+                ("csv/ko/csv/Addon.csv", "#,Text\n1,최고품질\n2,임무 지원\n3,건네주기\n"),
                 ("csv/en/PlaceName.csv", "#,Name\n1,Stern\n2,The Library\n3,The Mizzenmast\n4,Thavnair\n"),
                 ("csv/ko/csv/PlaceName.csv", "#,Name\n1,위층\n2,도서실\n3,미젠마스트\n4,사베네어 섬\n"),
                 ("csv/ko/csv/ClassJob.csv", "#,Name\n0,\n"),
@@ -171,6 +171,7 @@ class BuildGlossaryTests(unittest.TestCase):
             )
             rt_sources = {e.source for e in entries if e.include_in_runtime}
             self.assertNotIn("Excellent", rt_sources)
+            self.assertNotIn("Hand Over", rt_sources)
             self.assertIn("Duty Support", rt_sources)
             self.assertNotIn("Stern", rt_sources)
             self.assertNotIn("Library", rt_sources)

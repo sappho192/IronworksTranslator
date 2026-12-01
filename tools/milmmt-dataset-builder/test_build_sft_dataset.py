@@ -175,6 +175,50 @@ class BuildSftDatasetTests(unittest.TestCase):
                 [],
             )
 
+    def test_english_all_uppercase_acronyms_require_exact_case(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gl_path = Path(tmp) / "glossary.full.json"
+            gl_path.write_text(
+                json.dumps(
+                    {
+                        "version": "test",
+                        "pairs": {
+                            "English->Korean": [
+                                {"source": "GATE", "target": "돌발 게임", "tier": 1, "category": "system_core"},
+                                {"source": "FATE", "target": "돌발 임무", "tier": 1, "category": "system_core"},
+                                {"source": "Aetheryte", "target": "에테라이트", "tier": 1, "category": "system_core"},
+                            ]
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            matcher = FastGlossaryMatcher(gl_path)
+            # Lowercase/title-case "Gate" and "fate" must NOT trigger all-caps acronyms
+            self.assertEqual(
+                matcher.find_verified_matches(
+                    "en",
+                    "ko",
+                    "Walk to the Gate to face your fate at the aetheryte.",
+                    "에테라이트에서 돌발 게임과 돌발 임무를 만나세요.",
+                ),
+                [("Aetheryte", "에테라이트", "system_core")],
+            )
+            # True all-caps GATE and plural FATEs match cleanly
+            self.assertEqual(
+                matcher.find_verified_matches(
+                    "en",
+                    "ko",
+                    "Play the GATE and clear two FATEs!",
+                    "돌발 게임을 즐기고 돌발 임무 두 개를 완료하세요!",
+                ),
+                [
+                    ("GATE", "돌발 게임", "system_core"),
+                    ("FATE", "돌발 임무", "system_core"),
+                ],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

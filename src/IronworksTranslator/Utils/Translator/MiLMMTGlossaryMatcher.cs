@@ -132,7 +132,9 @@ namespace IronworksTranslator.Utils.Translator
                         continue;
                     }
 
-                    var matchKey = NormalizeApostrophes(caseInsensitive ? source.ToLowerInvariant() : source);
+                    var exactMatchKey = NormalizeApostrophes(source);
+                    var matchKey = caseInsensitive ? exactMatchKey.ToLowerInvariant() : exactMatchKey;
+                    var requiresExactCase = caseInsensitive && IsAllUppercaseAcronym(exactMatchKey);
                     var prefix = MakePrefixKey(matchKey[0], matchKey[1]);
                     if (!buckets.TryGetValue(prefix, out var list))
                     {
@@ -144,6 +146,8 @@ namespace IronworksTranslator.Utils.Translator
                         Source: source,
                         Target: target,
                         MatchKey: matchKey,
+                        ExactMatchKey: exactMatchKey,
+                        RequiresExactCase: requiresExactCase,
                         StartsWithLatinAlnum: IsLatinAlnum(matchKey[0]),
                         EndsWithLatinAlnum: IsLatinAlnum(matchKey[^1]),
                         StartsWithKatakana: IsKatakana(matchKey[0]),
@@ -279,7 +283,8 @@ namespace IronworksTranslator.Utils.Translator
                 return [];
             }
 
-            var haystack = NormalizeApostrophes(pairIndex.CaseInsensitive ? input.ToLowerInvariant() : input);
+            var normalizedInput = NormalizeApostrophes(input);
+            var haystack = pairIndex.CaseInsensitive ? normalizedInput.ToLowerInvariant() : normalizedInput;
             var candidates = new List<MatchCandidate>();
 
             for (var i = 0; i <= haystack.Length - 2; i++)
@@ -299,6 +304,12 @@ namespace IronworksTranslator.Utils.Translator
                     }
 
                     if (!haystack.AsSpan(i, length).Equals(term.MatchKey.AsSpan(), StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (term.RequiresExactCase
+                        && !normalizedInput.AsSpan(i, length).Equals(term.ExactMatchKey.AsSpan(), StringComparison.Ordinal))
                     {
                         continue;
                     }
@@ -526,6 +537,25 @@ namespace IronworksTranslator.Utils.Translator
                 || (ch >= '\u00C0' && ch <= '\u024F' && char.IsLetter(ch));
         }
 
+        private static bool IsAllUppercaseAcronym(string text)
+        {
+            var upperCount = 0;
+            foreach (var ch in text)
+            {
+                if (char.IsAsciiLetterLower(ch))
+                {
+                    return false;
+                }
+
+                if (char.IsAsciiLetterUpper(ch))
+                {
+                    upperCount++;
+                }
+            }
+
+            return upperCount >= 2;
+        }
+
         private static bool IsKatakana(char ch)
         {
             return (ch >= '\u30A0' && ch <= '\u30FF') || ch == '\u30FC';
@@ -589,6 +619,8 @@ namespace IronworksTranslator.Utils.Translator
             string Source,
             string Target,
             string MatchKey,
+            string ExactMatchKey,
+            bool RequiresExactCase,
             bool StartsWithLatinAlnum,
             bool EndsWithLatinAlnum,
             bool StartsWithKatakana,
