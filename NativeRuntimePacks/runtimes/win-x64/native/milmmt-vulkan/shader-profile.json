@@ -1,8 +1,8 @@
 {
   "name": "milmmt-gemma3-q4km",
-  "description": "Text-only Gemma3 GGUFs (Q4_K_M / Q5_K_M / Q8_0) used by the MiLMMT Vulkan runtime.",
-  "architectures": ["gemma3"],
-  "allowed_tensor_types": ["f32", "f16", "q5_0", "q5_1", "q8_0", "q4_k", "q5_k", "q6_k"],
+  "description": "Text-only Gemma3 and Gemma4 GGUFs (Q4_K_M / Q5_K_M / Q6_K / Q8_0, including BF16 per_layer_model_proj) used by the MiLMMT Vulkan runtime.",
+  "architectures": ["gemma3", "gemma4"],
+  "allowed_tensor_types": ["f32", "f16", "bf16", "q5_0", "q5_1", "q8_0", "q4_k", "q5_k", "q6_k"],
   "runtime_profile": "milmmt-gemma3-q4km",
   "requires_raw_prompt": true,
   "validation": {

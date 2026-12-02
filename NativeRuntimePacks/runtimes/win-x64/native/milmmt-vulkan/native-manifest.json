@@ -2,9 +2,9 @@
   "sourcePath": "D:\\tg-src-3f7c29d",
   "sourceCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
   "expectedRevision": "3f7c29d318e317b63f54c558bc69803963d7d88c",
-  "patchedSource": "D:\\tg-vk-q5km-build\\source",
+  "patchedSource": "D:\\tg-vk-gemma4-build\\source",
   "patchedCommit": "3f7c29d318e317b63f54c558bc69803963d7d88c",
-  "patch": "D:\\REPO\\IronworksTranslator\\artifacts\\native-build-q5km\\llamasharp-0.27-milmmt-vulkan-profile-q5km.patch",
+  "patch": "d:\\REPO\\IronworksTranslator\\artifacts\\native-build-phase5-gemma4\\llamasharp-0.27-milmmt-vulkan-phase5-gemma4.patch",
   "profile": "milmmt-gemma3-q4km",
   "configuration": "Release",
   "cpuIsa": "avx2",
@@ -12,31 +12,31 @@
   "nativeLibraries": [
     {
       "name": "llama.dll",
-      "sha256": "1fd3e4875ce61486c5701f1be0c5c4bc319f609ad545e77822e5ce204a09f2c5",
-      "bytes": 2053120
+      "sha256": "09f73c9c843c2e5d1714dbe46e76ccb7c04eec9cc2619a0521e1882a924025f9",
+      "bytes": 2053632
     },
     {
       "name": "ggml.dll",
-      "sha256": "f6aa9d144f579d19f697a1beb5cda86bd65530862f25d1bf3f2385ce3255fff3",
+      "sha256": "a3a47fc706b0d33feed24ffda01710f07cdee22eaa84a824189271813f25e377",
       "bytes": 67584
     },
     {
       "name": "ggml-base.dll",
-      "sha256": "889541d7338d7b9d41ada117ad52ac3280df05f3e8cc1701cd4029fceec3bffe",
+      "sha256": "c154e99d701e9ad71b697eebd21807eb447585e5e3e1ceaa0772893f67ce64ab",
       "bytes": 617472
     },
     {
       "name": "ggml-cpu.dll",
-      "sha256": "d5b477341807de3612b12ed6b1954996497350b69ae3a1223ad4d8c4c6608a54",
+      "sha256": "b40b66ac067e161d7416cdc97759c2b8a49d1228faa2f40ce266a07dfb82fe45",
       "bytes": 880640
     },
     {
       "name": "ggml-vulkan.dll",
-      "sha256": "c8ea74d7a434b2259728623265a25976f252dd1428409bb957861f0166d2e196",
-      "bytes": 19658752
+      "sha256": "e8e43442d01653ba206dee66ecf245e91ff4ac988cec6812f5dc7e4e9c712c62",
+      "bytes": 20696064
     }
   ],
-  "shaderProfileSha256": "c3cf8d010f7c5ab7c02f118d61f8d84c193ed50d7d5b1c826c26a7ad34ec6363",
+  "shaderProfileSha256": "7330f6ec5bc83fb746d998926b6fbf5242315b9f72a135b4f9778bdd27484dac",
   "vulkanSdk": "C:\\VulkanSDK\\1.4.350.0",
   "cmakeVersion": "cmake version 4.3.4",
   "visibleDevices": "Pass --vulkan-device N to LlamaSharpSmoke; do not hard-code a vendor."
