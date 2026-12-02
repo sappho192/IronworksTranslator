@@ -662,10 +662,10 @@ public class SettingsTests
     {
         var profile = AnyderModelProfiles.Default;
 
-        Assert.Equal("Anyder E4B v1.0 Q6_K", profile.DisplayName);
+        Assert.Equal("Anyder E4B v0.1 Q6_K", profile.DisplayName);
         Assert.Equal(MiLMMTQuantization.Q6_K, profile.Quantization);
-        Assert.Equal("sappho192/anyder-e4b-v1.0", profile.Repository);
-        Assert.Equal("anyder-e4b-v1.0.Q6_K.gguf", profile.FileName);
+        Assert.Equal("sappho192/anyder-e4b-v0.1", profile.Repository);
+        Assert.Equal("anyder-e4b-v0.1.Q6_K.gguf", profile.FileName);
         Assert.Equal(6172056480L, profile.FileSize);
         Assert.Equal(
             "33f2a12d97c4b3765dd6c7ffc721986f56f3bc081a2f1f67c352cdf5b2eb903d",
@@ -673,7 +673,7 @@ public class SettingsTests
         Assert.Equal(6.8, profile.EstimatedMemoryGb);
         Assert.True(profile.SupportsGlossaryPrompt);
         Assert.True(profile.SupportsStylePrompt);
-        Assert.EndsWith("anyder-e4b-v1.0", profile.DirectoryPath, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith("anyder-e4b-v0.1", profile.DirectoryPath, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(
             [
                 TranslationLanguageCode.Japanese,

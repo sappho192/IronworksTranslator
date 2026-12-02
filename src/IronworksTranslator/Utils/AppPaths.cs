@@ -58,7 +58,7 @@ namespace IronworksTranslator.Utils
 
         public static string AnyderModelDirectory { get; } = Path.Combine(
             ModelDirectory,
-            "anyder-e4b-v1.0");
+            "anyder-e4b-v0.1");
 
         public static string GetMiLMMTModelDirectory(MiLMMTModelSize modelSize)
         {
