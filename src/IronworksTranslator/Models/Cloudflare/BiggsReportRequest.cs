@@ -87,7 +87,7 @@ namespace IronworksTranslator.Models.Cloudflare
             DateTime? timestampUtc = null)
         {
             var isDialogue = translationKind == MiLMMTTranslationKind.Dialogue;
-            var isMiLMMT = engine == TranslatorEngine.MiLMMT;
+            var isLocalModel = engine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder;
             var normalizedSuggested = string.IsNullOrWhiteSpace(suggestedTranslation)
                 ? null
                 : suggestedTranslation.Trim();
@@ -109,8 +109,8 @@ namespace IronworksTranslator.Models.Cloudflare
                 TargetLanguage = targetLanguage.ToString(),
                 SourceText = sourceText,
                 Engine = engine?.ToString() ?? "Unknown",
-                ModelId = isMiLMMT && !string.IsNullOrWhiteSpace(modelId) ? modelId.Trim() : null,
-                ModelSha256 = isMiLMMT && !string.IsNullOrWhiteSpace(modelSha256) ? modelSha256.Trim() : null,
+                ModelId = isLocalModel && !string.IsNullOrWhiteSpace(modelId) ? modelId.Trim() : null,
+                ModelSha256 = isLocalModel && !string.IsNullOrWhiteSpace(modelSha256) ? modelSha256.Trim() : null,
                 OriginalTranslation = originalTranslation,
                 SuggestedTranslation = normalizedSuggested,
                 DraftSource = string.IsNullOrWhiteSpace(draftSource) ? "current" : draftSource.Trim(),

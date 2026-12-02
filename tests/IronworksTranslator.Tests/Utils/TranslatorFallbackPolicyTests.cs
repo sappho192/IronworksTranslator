@@ -133,8 +133,10 @@ public class TranslatorFallbackPolicyTests
 
     [Theory]
     [InlineData(TranslatorEngine.Papago, TranslatorEngine.MiLMMT)]
+    [InlineData(TranslatorEngine.Papago, TranslatorEngine.Anyder)]
     [InlineData(TranslatorEngine.Papago, TranslatorEngine.DeepL_API)]
     [InlineData(TranslatorEngine.MiLMMT, TranslatorEngine.MiLMMT)]
+    [InlineData(TranslatorEngine.Anyder, TranslatorEngine.Anyder)]
     public void Decide_IgnoresFailuresOfInactiveOrLocalEngines(
         TranslatorEngine failedEngine,
         TranslatorEngine activeEngine)

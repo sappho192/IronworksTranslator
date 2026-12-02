@@ -417,13 +417,6 @@ namespace IronworksTranslator.Models.Settings
 
         private static void NormalizeTranslatorEngine(TranslatorSettings translatorSettings)
         {
-            var engineValue = (int)translatorSettings.TranslatorEngine;
-            if (engineValue is 2 or 3)
-            {
-                translatorSettings.TranslatorEngine = TranslatorEngine.MiLMMT;
-                return;
-            }
-
             if (!Enum.IsDefined(typeof(TranslatorEngine), translatorSettings.TranslatorEngine))
             {
                 Log.Warning(

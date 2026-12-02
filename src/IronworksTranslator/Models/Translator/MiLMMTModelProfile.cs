@@ -550,5 +550,42 @@ namespace IronworksTranslator.Models.Translator
                 size,
                 quantization);
         }
+
+        public static MiLMMTModelProfile? GetEffectiveProfileForEngine(TranslatorEngine engine)
+        {
+            return engine switch
+            {
+                TranslatorEngine.MiLMMT => GetEffectiveCurrent(),
+                TranslatorEngine.Anyder => AnyderModelProfiles.Default,
+                _ => null,
+            };
+        }
+    }
+
+    public static class AnyderModelProfiles
+    {
+        private static readonly TranslationLanguageCode[] AllLanguages =
+        [
+            TranslationLanguageCode.Japanese,
+            TranslationLanguageCode.English,
+            TranslationLanguageCode.German,
+            TranslationLanguageCode.French,
+            TranslationLanguageCode.Korean,
+        ];
+
+        public static MiLMMTModelProfile Default { get; } = new(
+            MiLMMTModelSize.Ironworks_4B,
+            MiLMMTQuantization.Q6_K,
+            "sappho192/anyder-e4b-v1.0",
+            "anyder-e4b-v1.0.Q6_K.gguf",
+            6172056480,
+            "33f2a12d97c4b3765dd6c7ffc721986f56f3bc081a2f1f67c352cdf5b2eb903d",
+            6.8,
+            AllLanguages,
+            "settings.translator.engine.anyder.note.e4b.q6",
+            "Anyder E4B v1.0 Q6_K",
+            "anyder-e4b-v1.0",
+            SupportsGlossaryPrompt: true,
+            SupportsStylePrompt: true);
     }
 }

@@ -304,23 +304,23 @@ namespace IronworksTranslator.Views.Pages
 
         private void DownloadSelectedMiLMMTModel_Click(object sender, RoutedEventArgs e)
         {
-            EnsureLocalTranslatorModelReady(Models.Enums.TranslatorEngine.MiLMMT, cbTranslator, allowTemporaryFallback: false);
+            EnsureLocalTranslatorModelReady(ViewModel.TranslatorEngine, cbTranslator, allowTemporaryFallback: false);
         }
 
         private void OpenSelectedMiLMMTModelDirectory_Click(object sender, RoutedEventArgs e)
         {
-            OpenMiLMMTModelDirectory(ViewModel.SelectedMiLMMTProfile);
+            OpenMiLMMTModelDirectory(ViewModel.SelectedLocalModelProfile);
         }
 
         private async void DeleteSelectedMiLMMTModel_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                await DeleteMiLMMTModelAsync(ViewModel.SelectedMiLMMTProfile);
+                await DeleteMiLMMTModelAsync(ViewModel.SelectedLocalModelProfile);
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "Failed to delete selected MiLMMT model.");
+                Log.Error(ex, "Failed to delete selected local translation model.");
             }
         }
 
@@ -464,8 +464,8 @@ namespace IronworksTranslator.Views.Pages
                 return;
             }
 
-            var window = selectedItem == Models.Enums.TranslatorEngine.MiLMMT
-                ? new InitializationWindow(selectedItem, ViewModel.SelectedMiLMMTProfile)
+            var window = selectedItem is Models.Enums.TranslatorEngine.MiLMMT or Models.Enums.TranslatorEngine.Anyder
+                ? new InitializationWindow(selectedItem, ViewModel.SelectedLocalModelProfile)
                 : new InitializationWindow(selectedItem);
             window.ShowDialog();
             if (!window.Succeeded)
@@ -599,7 +599,7 @@ namespace IronworksTranslator.Views.Pages
 
         private static bool RequiresLocalTranslatorModel(Models.Enums.TranslatorEngine selectedItem)
         {
-            return selectedItem is Models.Enums.TranslatorEngine.MiLMMT;
+            return selectedItem is Models.Enums.TranslatorEngine.MiLMMT or Models.Enums.TranslatorEngine.Anyder;
         }
 
         private bool LocalTranslatorModelExists(Models.Enums.TranslatorEngine selectedItem)
@@ -607,6 +607,7 @@ namespace IronworksTranslator.Views.Pages
             return selectedItem switch
             {
                 Models.Enums.TranslatorEngine.MiLMMT => File.Exists(ViewModel.SelectedMiLMMTProfile.FilePath),
+                Models.Enums.TranslatorEngine.Anyder => File.Exists(AnyderModelProfiles.Default.FilePath),
                 _ => true,
             };
         }
@@ -618,15 +619,37 @@ namespace IronworksTranslator.Views.Pages
                 return;
             }
 
+            var isMiLMMT = selectedItem == Models.Enums.TranslatorEngine.MiLMMT;
+            var isAnyder = selectedItem == Models.Enums.TranslatorEngine.Anyder;
+            var isLocalModel = isMiLMMT || isAnyder;
+
             txtPapagoTooltip.Visibility = selectedItem == Models.Enums.TranslatorEngine.Papago
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            txtMiLMMTTooltip.Visibility = selectedItem == Models.Enums.TranslatorEngine.MiLMMT
+            txtMiLMMTTooltip.Visibility = isMiLMMT
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            panelMiLMMTOptions.Visibility = selectedItem == Models.Enums.TranslatorEngine.MiLMMT
+            if (txtAnyderTooltip != null)
+            {
+                txtAnyderTooltip.Visibility = isAnyder
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
+            panelMiLMMTOptions.Visibility = isLocalModel
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+            if (panelMiLMMTModelSelector != null)
+            {
+                panelMiLMMTModelSelector.Visibility = isMiLMMT ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (panelMiLMMTQuantSelector != null)
+            {
+                panelMiLMMTQuantSelector.Visibility = isMiLMMT ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (panelMiLMMTStorageSection != null)
+            {
+                panelMiLMMTStorageSection.Visibility = isMiLMMT ? Visibility.Visible : Visibility.Collapsed;
+            }
             UpdateMiLMMTProfileSummary();
         }
 

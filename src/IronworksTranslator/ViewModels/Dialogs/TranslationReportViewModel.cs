@@ -63,6 +63,7 @@ namespace IronworksTranslator.ViewModels.Dialogs
         {
             TranslatorEngine.MiLMMT when !string.IsNullOrWhiteSpace(ModelId) => $"MiLMMT ({ModelId})",
             TranslatorEngine.MiLMMT => "MiLMMT",
+            TranslatorEngine.Anyder => "Anyder",
             TranslatorEngine.Papago => "Papago",
             TranslatorEngine.DeepL_API => "DeepL (API)",
             _ => _localize("chat.report.engine.unknown"),

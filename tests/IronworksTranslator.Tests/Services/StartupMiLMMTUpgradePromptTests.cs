@@ -64,6 +64,32 @@ public class StartupMiLMMTUpgradePromptTests
     }
 
     [Fact]
+    public void Evaluate_AnyderMissing_RequestsDownloadWithoutMiLMMTLegacyFallback()
+    {
+        var anyderProfile = AnyderModelProfiles.Default;
+        var plan = StartupMiLMMTUpgradePrompt.Evaluate(
+            TranslatorEngine.Anyder,
+            anyderProfile,
+            p => p == Legacy1BQ8 || p == Target1BQ8);
+
+        Assert.Equal(StartupMiLMMTUpgradeAction.DownloadMissingModel, plan.Action);
+        Assert.Equal(anyderProfile, plan.TargetProfile);
+        Assert.Empty(plan.LegacyFallbackProfiles);
+    }
+
+    [Fact]
+    public void Evaluate_AnyderPresent_ReturnsNone()
+    {
+        var anyderProfile = AnyderModelProfiles.Default;
+        var plan = StartupMiLMMTUpgradePrompt.Evaluate(
+            TranslatorEngine.Anyder,
+            anyderProfile,
+            p => p == anyderProfile);
+
+        Assert.Equal(StartupMiLMMTUpgradeAction.None, plan.Action);
+    }
+
+    [Fact]
     public async Task RunIfNeededAsync_UpgradeAcceptedAndCleanupAccepted_DownloadsAndDeletesLegacy()
     {
         var prompt = new StartupMiLMMTUpgradePrompt();

@@ -96,6 +96,14 @@ namespace IronworksTranslator.ViewModels.Pages
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
         [NotifyPropertyChangedFor(nameof(TranslatorEngineIndex))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelProfile))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDisplayName))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDownloadSize))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelEstimatedMemory))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelSupportedLanguages))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelNote))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelStatus))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDownloadButtonVisibility))]
         private TranslatorEngine _translatorEngine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
         [ObservableProperty]
         private int _translatorEngineIndex = (int)IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
@@ -111,6 +119,14 @@ namespace IronworksTranslator.ViewModels.Pages
         [NotifyPropertyChangedFor(nameof(SelectedMiLMMTNote))]
         [NotifyPropertyChangedFor(nameof(SelectedMiLMMTModelStatus))]
         [NotifyPropertyChangedFor(nameof(SelectedMiLMMTDownloadButtonVisibility))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelProfile))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDisplayName))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDownloadSize))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelEstimatedMemory))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelSupportedLanguages))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelNote))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelStatus))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDownloadButtonVisibility))]
         private MiLMMTModelSize _miLMMTModelSize = IronworksSettings.Instance.TranslatorSettings.MiLMMTModelSize;
         [ObservableProperty]
         private int _miLMMTModelSizeIndex = MiLMMTModelProfiles.GetSelectableModelSizeIndex(
@@ -134,6 +150,14 @@ namespace IronworksTranslator.ViewModels.Pages
         [NotifyPropertyChangedFor(nameof(SelectedMiLMMTNote))]
         [NotifyPropertyChangedFor(nameof(SelectedMiLMMTModelStatus))]
         [NotifyPropertyChangedFor(nameof(SelectedMiLMMTDownloadButtonVisibility))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelProfile))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDisplayName))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDownloadSize))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelEstimatedMemory))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelSupportedLanguages))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelNote))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelStatus))]
+        [NotifyPropertyChangedFor(nameof(SelectedLocalModelDownloadButtonVisibility))]
         private MiLMMTQuantization _miLMMTQuantization = IronworksSettings.Instance.TranslatorSettings.MiLMMTQuantization;
         [ObservableProperty]
         private int _miLMMTQuantizationIndex = MiLMMTModelProfiles.GetSelectableQuantizationIndex(
@@ -160,43 +184,70 @@ namespace IronworksTranslator.ViewModels.Pages
         public MiLMMTModelProfile SelectedMiLMMTProfile =>
             MiLMMTModelProfiles.Get(MiLMMTModelSize, MiLMMTQuantization);
 
+        public MiLMMTModelProfile SelectedLocalModelProfile =>
+            TranslatorEngine == TranslatorEngine.Anyder
+                ? AnyderModelProfiles.Default
+                : SelectedMiLMMTProfile;
+
         public string SelectedMiLMMTModelDisplayName => SelectedMiLMMTProfile.DisplayName;
-        public string SelectedMiLMMTDownloadSize =>
-            string.Format(
-                Localizer.GetString("settings.translator.engine.milmmt.download_size"),
-                SelectedMiLMMTProfile.FileSize / 1024d / 1024d / 1024d);
-        public string SelectedMiLMMTEstimatedMemory =>
-            string.Format(
-                Localizer.GetString("settings.translator.engine.milmmt.estimated_memory"),
-                SelectedMiLMMTProfile.EstimatedMemoryGb);
-        public string SelectedMiLMMTSupportedLanguages =>
-            string.Format(
-                Localizer.GetString("settings.translator.engine.milmmt.supported_languages"),
-                SelectedMiLMMTProfile.SupportedLanguageNames);
+        public string SelectedMiLMMTDownloadSize => FormatDownloadSize(SelectedMiLMMTProfile);
+        public string SelectedMiLMMTEstimatedMemory => FormatEstimatedMemory(SelectedMiLMMTProfile);
+        public string SelectedMiLMMTSupportedLanguages => FormatSupportedLanguages(SelectedMiLMMTProfile);
         public string SelectedMiLMMTNote => Localizer.GetString(SelectedMiLMMTProfile.NoteKey);
-        public string SelectedMiLMMTModelStatus
-        {
-            get
-            {
-                if (File.Exists(SelectedMiLMMTProfile.FilePath))
-                {
-                    return Localizer.GetString("settings.translator.engine.milmmt.status.downloaded");
-                }
-
-                var fallback = MiLMMTModelProfiles.FindTemporaryFallbackProfile(
-                    SelectedMiLMMTProfile,
-                    profile => File.Exists(profile.FilePath));
-                return fallback != null
-                    ? string.Format(
-                        Localizer.GetString("settings.translator.engine.milmmt.status.fallback"),
-                        fallback.DisplayName)
-                    : Localizer.GetString("settings.translator.engine.milmmt.status.not_downloaded");
-            }
-        }
-
+        public string SelectedMiLMMTModelStatus => FormatModelStatus(SelectedMiLMMTProfile, allowLegacyFallback: true);
         public Visibility SelectedMiLMMTDownloadButtonVisibility => File.Exists(SelectedMiLMMTProfile.FilePath)
             ? Visibility.Collapsed
             : Visibility.Visible;
+
+        public string SelectedLocalModelDisplayName => SelectedLocalModelProfile.DisplayName;
+        public string SelectedLocalModelDownloadSize => FormatDownloadSize(SelectedLocalModelProfile);
+        public string SelectedLocalModelEstimatedMemory => FormatEstimatedMemory(SelectedLocalModelProfile);
+        public string SelectedLocalModelSupportedLanguages => FormatSupportedLanguages(SelectedLocalModelProfile);
+        public string SelectedLocalModelNote => Localizer.GetString(SelectedLocalModelProfile.NoteKey);
+        public string SelectedLocalModelStatus => FormatModelStatus(
+            SelectedLocalModelProfile,
+            allowLegacyFallback: TranslatorEngine != TranslatorEngine.Anyder);
+        public Visibility SelectedLocalModelDownloadButtonVisibility => File.Exists(SelectedLocalModelProfile.FilePath)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+        private static string FormatDownloadSize(MiLMMTModelProfile profile) =>
+            string.Format(
+                Localizer.GetString("settings.translator.engine.milmmt.download_size"),
+                profile.FileSize / 1024d / 1024d / 1024d);
+
+        private static string FormatEstimatedMemory(MiLMMTModelProfile profile) =>
+            string.Format(
+                Localizer.GetString("settings.translator.engine.milmmt.estimated_memory"),
+                profile.EstimatedMemoryGb);
+
+        private static string FormatSupportedLanguages(MiLMMTModelProfile profile) =>
+            string.Format(
+                Localizer.GetString("settings.translator.engine.milmmt.supported_languages"),
+                profile.SupportedLanguageNames);
+
+        private static string FormatModelStatus(MiLMMTModelProfile profile, bool allowLegacyFallback)
+        {
+            if (File.Exists(profile.FilePath))
+            {
+                return Localizer.GetString("settings.translator.engine.milmmt.status.downloaded");
+            }
+
+            if (allowLegacyFallback)
+            {
+                var fallback = MiLMMTModelProfiles.FindTemporaryFallbackProfile(
+                    profile,
+                    candidate => File.Exists(candidate.FilePath));
+                if (fallback != null)
+                {
+                    return string.Format(
+                        Localizer.GetString("settings.translator.engine.milmmt.status.fallback"),
+                        fallback.DisplayName);
+                }
+            }
+
+            return Localizer.GetString("settings.translator.engine.milmmt.status.not_downloaded");
+        }
 
         private void EnsureSupportedMiLMMTProfile()
         {
@@ -245,6 +296,14 @@ namespace IronworksTranslator.ViewModels.Pages
             OnPropertyChanged(nameof(SelectedMiLMMTNote));
             OnPropertyChanged(nameof(SelectedMiLMMTModelStatus));
             OnPropertyChanged(nameof(SelectedMiLMMTDownloadButtonVisibility));
+            OnPropertyChanged(nameof(SelectedLocalModelProfile));
+            OnPropertyChanged(nameof(SelectedLocalModelDisplayName));
+            OnPropertyChanged(nameof(SelectedLocalModelDownloadSize));
+            OnPropertyChanged(nameof(SelectedLocalModelEstimatedMemory));
+            OnPropertyChanged(nameof(SelectedLocalModelSupportedLanguages));
+            OnPropertyChanged(nameof(SelectedLocalModelNote));
+            OnPropertyChanged(nameof(SelectedLocalModelStatus));
+            OnPropertyChanged(nameof(SelectedLocalModelDownloadButtonVisibility));
             RefreshMiLMMTModelStorageItems();
         }
 

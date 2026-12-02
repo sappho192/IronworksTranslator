@@ -141,6 +141,28 @@ public class TranslationReportViewModelTests
     }
 
     [Fact]
+    public void BuildRequest_PreservesAnyderEngineAndModelMetadata()
+    {
+        var anyderText = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)
+        {
+            TranslatedText = "새벽의 혈맹 모두",
+            Author = "PlayerOne",
+            Engine = TranslatorEngine.Anyder,
+            ModelId = AnyderModelProfiles.Default.FileName,
+            ModelSha256 = AnyderModelProfiles.Default.Sha256,
+            TranslationKind = MiLMMTTranslationKind.Chat,
+        };
+
+        var vm = CreateViewModel(anyderText);
+        var payload = vm.BuildRequest("1.2.3");
+
+        Assert.Equal("Anyder", vm.EngineDisplayLabel);
+        Assert.Equal("Anyder", payload.Engine);
+        Assert.Equal(AnyderModelProfiles.Default.FileName, payload.ModelId);
+        Assert.Equal(AnyderModelProfiles.Default.Sha256, payload.ModelSha256);
+    }
+
+    [Fact]
     public void EngineDisplayLabel_LocalizesMissingEngineMetadata()
     {
         var text = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)

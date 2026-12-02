@@ -147,7 +147,8 @@ namespace IronworksTranslator.Utils.Translator
             TranslationLanguageCode targetLanguage,
             MiLMMTTranslationKind requestKind,
             CancellationToken cancellationToken = default,
-            string? speakerName = null)
+            string? speakerName = null,
+            MiLMMTModelProfile? modelProfileOverride = null)
         {
             if (string.IsNullOrWhiteSpace(input) || sourceLanguage == targetLanguage)
             {
@@ -171,10 +172,7 @@ namespace IronworksTranslator.Utils.Translator
                 return input;
             }
 
-            var configuredProfile = MiLMMTModelProfiles.GetCurrent();
-            var modelProfile = MiLMMTModelProfiles.ResolveEffectiveProfile(
-                configuredProfile,
-                profile => File.Exists(profile.FilePath));
+            var modelProfile = ResolveActiveModelProfile(modelProfileOverride, out var configuredProfile);
             if (modelProfile == null)
             {
                 Log.Error("MiLMMT model file does not exist: {ModelPath}", configuredProfile.FilePath);
@@ -338,7 +336,8 @@ namespace IronworksTranslator.Utils.Translator
 
         public async Task<IReadOnlyList<string>> TranslateBatchAsync(
             IReadOnlyList<MiLMMTTranslationRequest> requests,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            MiLMMTModelProfile? modelProfileOverride = null)
         {
             ArgumentNullException.ThrowIfNull(requests);
 
@@ -356,7 +355,8 @@ namespace IronworksTranslator.Utils.Translator
                     req.TargetLanguage,
                     req.RequestKind,
                     cancellationToken,
-                    req.SpeakerName).ConfigureAwait(false);
+                    req.SpeakerName,
+                    modelProfileOverride).ConfigureAwait(false);
                 return [single];
             }
 
@@ -371,10 +371,7 @@ namespace IronworksTranslator.Utils.Translator
                 return results;
             }
 
-            var configuredProfile = MiLMMTModelProfiles.GetCurrent();
-            var modelProfile = MiLMMTModelProfiles.ResolveEffectiveProfile(
-                configuredProfile,
-                profile => File.Exists(profile.FilePath));
+            var modelProfile = ResolveActiveModelProfile(modelProfileOverride, out var configuredProfile);
             if (modelProfile == null)
             {
                 Log.Error("MiLMMT model file does not exist: {ModelPath}", configuredProfile.FilePath);
@@ -738,6 +735,46 @@ namespace IronworksTranslator.Utils.Translator
         {
             return IronworksSettings.Instance?.TranslatorSettings?.LocalModelDevicePriority
                 ?? LocalModelDevicePriority.Cuda;
+        }
+
+        private static MiLMMTModelProfile? ResolveActiveModelProfile(
+            MiLMMTModelProfile? modelProfileOverride,
+            out MiLMMTModelProfile configuredProfile)
+        {
+            if (modelProfileOverride != null)
+            {
+                configuredProfile = modelProfileOverride;
+                return File.Exists(modelProfileOverride.FilePath) ? modelProfileOverride : null;
+            }
+
+#if DEBUG
+            var overridePath = Environment.GetEnvironmentVariable("IRONWORKS_DEBUG_MILMMT_MODEL_PATH");
+            if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
+            {
+                var fullPath = Path.GetFullPath(overridePath);
+                var fileInfo = new FileInfo(fullPath);
+                var debugProfile = new MiLMMTModelProfile(
+                    MiLMMTModelSize.Ironworks_4B,
+                    MiLMMTQuantization.Q5_K_M,
+                    "local/debug-override",
+                    Path.GetFileName(fullPath),
+                    fileInfo.Length,
+                    $"debug-override:{fullPath}:{fileInfo.Length}:{fileInfo.LastWriteTimeUtc.Ticks}",
+                    6.5,
+                    MiLMMTModelProfiles.All[0].SupportedLanguages,
+                    "settings.translator.engine.milmmt.note.4b.ffxiv.q5",
+                    DisplayNameOverride: $"Debug Override ({Path.GetFileName(fullPath)})",
+                    DirectoryNameOverride: Path.GetDirectoryName(fullPath),
+                    SupportsGlossaryPrompt: true,
+                    SupportsStylePrompt: true);
+                configuredProfile = debugProfile;
+                return debugProfile;
+            }
+#endif
+            configuredProfile = MiLMMTModelProfiles.GetCurrent();
+            return MiLMMTModelProfiles.ResolveEffectiveProfile(
+                configuredProfile,
+                profile => File.Exists(profile.FilePath));
         }
 
         internal static string RenderPrompt(

@@ -513,6 +513,26 @@ public class SettingsTests
     }
 
     [Fact]
+    public void SerializeLegacyV1Settings_FallsBackFromAnyderEngine()
+    {
+        var settings = IronworksSettings.CreateDefault();
+        settings.TranslatorSettings!.TranslatorEngine = TranslatorEngine.Anyder;
+
+        var serialized = IronworksSettings.SerializeLegacyV1Settings(settings);
+        var beta2Deserializer = new DeserializerBuilder()
+            .WithNamingConvention(UnderscoredNamingConvention.Instance)
+            .IgnoreUnmatchedProperties()
+            .Build();
+        var beta2Settings = beta2Deserializer.Deserialize<Beta2SettingsContract>(serialized);
+
+        Assert.Contains("translator_engine: MiLLMT", serialized);
+        Assert.DoesNotContain("translator_engine: Anyder", serialized);
+        Assert.Equal(
+            Beta2TranslatorEngine.MiLLMT,
+            beta2Settings.TranslatorSettings!.TranslatorEngine);
+    }
+
+    [Fact]
     public void SettingsDeserializer_IgnoresUnknownProperties()
     {
         var yaml = """
@@ -567,16 +587,19 @@ public class SettingsTests
     }
 
     [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void NormalizeSettings_MigratesLegacyJaKoAndMiLMMTNumericValues(int legacyValue)
+    [InlineData(2, TranslatorEngine.MiLMMT)]
+    [InlineData(3, TranslatorEngine.Anyder)]
+    [InlineData(99, TranslatorEngine.Papago)]
+    public void NormalizeSettings_PreservesDefinedEnginesAndResetsUnknownNumericValues(
+        int numericValue,
+        TranslatorEngine expectedEngine)
     {
         var settings = IronworksSettings.CreateDefault();
-        settings.TranslatorSettings!.TranslatorEngine = (TranslatorEngine)legacyValue;
+        settings.TranslatorSettings!.TranslatorEngine = (TranslatorEngine)numericValue;
 
         IronworksSettings.NormalizeSettings(settings);
 
-        Assert.Equal(TranslatorEngine.MiLMMT, settings.TranslatorSettings.TranslatorEngine);
+        Assert.Equal(expectedEngine, settings.TranslatorSettings.TranslatorEngine);
     }
 
     [Theory]
@@ -625,11 +648,42 @@ public class SettingsTests
             TranslatorEngine.Papago,
             TranslatorEngine.DeepL_API,
             TranslatorEngine.MiLMMT,
+            TranslatorEngine.Anyder,
         };
 
         Assert.Equal(expectedEngines, engines);
         Assert.DoesNotContain("Ironworks_Ja_Ko", Enum.GetNames<TranslatorEngine>());
         Assert.Equal(2, (int)TranslatorEngine.MiLMMT);
+        Assert.Equal(3, (int)TranslatorEngine.Anyder);
+    }
+
+    [Fact]
+    public void AnyderModelProfiles_ExposesSingleQ6KProfile()
+    {
+        var profile = AnyderModelProfiles.Default;
+
+        Assert.Equal("Anyder E4B v1.0 Q6_K", profile.DisplayName);
+        Assert.Equal(MiLMMTQuantization.Q6_K, profile.Quantization);
+        Assert.Equal("sappho192/anyder-e4b-v1.0", profile.Repository);
+        Assert.Equal("anyder-e4b-v1.0.Q6_K.gguf", profile.FileName);
+        Assert.Equal(6172056480L, profile.FileSize);
+        Assert.Equal(
+            "33f2a12d97c4b3765dd6c7ffc721986f56f3bc081a2f1f67c352cdf5b2eb903d",
+            profile.Sha256);
+        Assert.Equal(6.8, profile.EstimatedMemoryGb);
+        Assert.True(profile.SupportsGlossaryPrompt);
+        Assert.True(profile.SupportsStylePrompt);
+        Assert.EndsWith("anyder-e4b-v1.0", profile.DirectoryPath, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            [
+                TranslationLanguageCode.Japanese,
+                TranslationLanguageCode.English,
+                TranslationLanguageCode.German,
+                TranslationLanguageCode.French,
+                TranslationLanguageCode.Korean,
+            ],
+            profile.SupportedLanguages);
+        Assert.Same(profile, MiLMMTModelProfiles.GetEffectiveProfileForEngine(TranslatorEngine.Anyder));
     }
 
     [Fact]

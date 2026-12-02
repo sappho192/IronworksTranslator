@@ -209,14 +209,16 @@ namespace IronworksTranslator.ViewModels.Pages
                 return;
             }
 
-            var targetProfile = MiLMMTModelProfiles.GetCurrent();
+            var targetProfile = translatorSettings.TranslatorEngine == TranslatorEngine.Anyder
+                ? AnyderModelProfiles.Default
+                : MiLMMTModelProfiles.GetCurrent();
             await _startupMiLMMTUpgradePrompt.RunIfNeededAsync(
                 translatorSettings.TranslatorEngine,
                 targetProfile,
                 profile => File.Exists(profile.FilePath),
                 ConfirmMiLMMTUpgradeFromLegacyAsync,
                 ConfirmMissingMiLMMTDownloadAsync,
-                DownloadMiLMMTModelForStartup,
+                profile => DownloadMiLMMTModelForStartup(translatorSettings.TranslatorEngine, profile),
                 ConfirmLegacyMiLMMTCleanupAsync,
                 DeleteLegacyMiLMMTModelsAsync,
                 FallbackToPapagoFromStartup);
@@ -272,9 +274,9 @@ namespace IronworksTranslator.ViewModels.Pages
             return result == Wpf.Ui.Controls.MessageBoxResult.Primary;
         }
 
-        private static bool DownloadMiLMMTModelForStartup(MiLMMTModelProfile targetProfile)
+        private static bool DownloadMiLMMTModelForStartup(TranslatorEngine engine, MiLMMTModelProfile targetProfile)
         {
-            var window = new InitializationWindow(TranslatorEngine.MiLMMT, targetProfile);
+            var window = new InitializationWindow(engine, targetProfile);
             window.ShowDialog();
             var succeeded = window.Succeeded && File.Exists(targetProfile.FilePath);
             App.GetService<SettingsViewModel>()?.RefreshMiLMMTProfileSummary();

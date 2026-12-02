@@ -35,18 +35,21 @@ namespace IronworksTranslator.Services
             ArgumentNullException.ThrowIfNull(targetProfile);
             ArgumentNullException.ThrowIfNull(isAvailable);
 
-            if (activeEngine != TranslatorEngine.MiLMMT || isAvailable(targetProfile))
+            if (activeEngine is not (TranslatorEngine.MiLMMT or TranslatorEngine.Anyder) || isAvailable(targetProfile))
             {
                 return StartupMiLMMTUpgradePlan.None;
             }
 
-            var legacyFallbacks = MiLMMTModelProfiles.GetDownloadedFallbackProfiles(isAvailable);
-            if (legacyFallbacks.Count > 0)
+            if (activeEngine == TranslatorEngine.MiLMMT)
             {
-                return new StartupMiLMMTUpgradePlan(
-                    StartupMiLMMTUpgradeAction.UpgradeFromLegacyFallback,
-                    targetProfile,
-                    legacyFallbacks);
+                var legacyFallbacks = MiLMMTModelProfiles.GetDownloadedFallbackProfiles(isAvailable);
+                if (legacyFallbacks.Count > 0)
+                {
+                    return new StartupMiLMMTUpgradePlan(
+                        StartupMiLMMTUpgradeAction.UpgradeFromLegacyFallback,
+                        targetProfile,
+                        legacyFallbacks);
+                }
             }
 
             return new StartupMiLMMTUpgradePlan(

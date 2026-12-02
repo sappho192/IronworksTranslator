@@ -75,9 +75,12 @@ namespace IronworksTranslator.Views.Windows
                     ?? IronworksSettings.Instance?.TranslatorSettings?.TranslatorEngine
                     ?? TranslatorEngine.Papago;
 
-                if (selectedEngine == TranslatorEngine.MiLMMT)
+                if (selectedEngine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder)
                 {
-                    var profile = _requestedMiLMMTProfile ?? MiLMMTModelProfiles.GetCurrent();
+                    var profile = _requestedMiLMMTProfile
+                        ?? (selectedEngine == TranslatorEngine.Anyder
+                            ? AnyderModelProfiles.Default
+                            : MiLMMTModelProfiles.GetCurrent());
                     var progress = new Progress<ModelDownloadProgress>(ApplyProgress);
                     await _downloadService.PrepareMiLMMTModelAsync(
                         profile,

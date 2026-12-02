@@ -1,5 +1,6 @@
 using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Settings;
+using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Utils.Translator;
 using IronworksTranslator.Utils.Translators;
 using Serilog;
@@ -57,7 +58,7 @@ namespace IronworksTranslator.Services
             return engine switch
             {
                 TranslatorEngine.DeepL_API => _deepLTranslator,
-                TranslatorEngine.MiLMMT => _miLMMTTranslator,
+                TranslatorEngine.MiLMMT or TranslatorEngine.Anyder => _miLMMTTranslator,
                 _ => _papagoTranslator,
             };
         }
@@ -106,6 +107,16 @@ namespace IronworksTranslator.Services
                         cancellationToken,
                         speakerName)
                     .ConfigureAwait(false),
+                TranslatorEngine.Anyder => await _miLMMTTranslator
+                    .TranslateAsync(
+                        input,
+                        sourceLanguage,
+                        targetLanguage,
+                        requestKind,
+                        cancellationToken,
+                        speakerName,
+                        AnyderModelProfiles.Default)
+                    .ConfigureAwait(false),
                 _ => input,
             };
         }
@@ -146,7 +157,7 @@ namespace IronworksTranslator.Services
                 return requests.Select(r => r.Input).ToArray();
             }
 
-            if (engine == TranslatorEngine.MiLMMT)
+            if (engine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder)
             {
                 var milmmtRequests = new MiLMMTTranslationRequest[requests.Count];
                 for (var i = 0; i < requests.Count; i++)
@@ -160,8 +171,12 @@ namespace IronworksTranslator.Services
                         req.SpeakerName);
                 }
 
+                var profileOverride = engine == TranslatorEngine.Anyder
+                    ? AnyderModelProfiles.Default
+                    : null;
+
                 return await _miLMMTTranslator
-                    .TranslateBatchAsync(milmmtRequests, cancellationToken)
+                    .TranslateBatchAsync(milmmtRequests, cancellationToken, profileOverride)
                     .ConfigureAwait(false);
             }
 

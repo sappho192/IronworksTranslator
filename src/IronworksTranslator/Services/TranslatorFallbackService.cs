@@ -222,6 +222,7 @@ namespace IronworksTranslator.Services
                 TranslatorEngine.Papago => "Papago",
                 TranslatorEngine.DeepL_API => "DeepL (API)",
                 TranslatorEngine.MiLMMT => "MiLMMT",
+                TranslatorEngine.Anyder => "Anyder",
                 _ => engine.ToString(),
             };
         }

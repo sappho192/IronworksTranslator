@@ -10,7 +10,7 @@ namespace IronworksTranslator.Utils
         private const string AppFolderName = "IronworksTranslator";
         // Increment this before shipping any persisted change that an older
         // application may not deserialize. Never reuse an existing schema file.
-        internal const int SettingsSchemaVersion = 6;
+        internal const int SettingsSchemaVersion = 7;
 
         public static string RoamingAppDataDirectory { get; } = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -55,6 +55,10 @@ namespace IronworksTranslator.Utils
         public static string ModelDirectory { get; } = Path.Combine(
             DataDirectory,
             "model");
+
+        public static string AnyderModelDirectory { get; } = Path.Combine(
+            ModelDirectory,
+            "anyder-e4b-v1.0");
 
         public static string GetMiLMMTModelDirectory(MiLMMTModelSize modelSize)
         {

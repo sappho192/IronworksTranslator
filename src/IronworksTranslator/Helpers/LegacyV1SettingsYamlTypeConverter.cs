@@ -43,7 +43,7 @@ namespace IronworksTranslator.Helpers
 
             var wireValue = value switch
             {
-                TranslatorEngine.MiLMMT => StableTranslatorEngineValue,
+                TranslatorEngine.MiLMMT or TranslatorEngine.Anyder => StableTranslatorEngineValue,
                 MiLMMTModelSize modelSize => ToStableModelSizeValue(modelSize),
                 _ => value.ToString()!,
             };

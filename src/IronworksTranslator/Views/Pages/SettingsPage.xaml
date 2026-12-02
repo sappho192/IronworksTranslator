@@ -203,20 +203,16 @@
                                         Text="{i18n:StringLocalizer settings.translator.engine.tooltip.papago}"/>
                                     <ui:TextBlock Name="txtMiLMMTTooltip" FontTypography="BodyStrong" FontSize="12" Visibility="Collapsed"
                                         Text="{i18n:StringLocalizer settings.translator.engine.tooltip.milmmt}"/>
+                                    <ui:TextBlock Name="txtAnyderTooltip" FontTypography="BodyStrong" FontSize="12" Visibility="Collapsed"
+                                        TextWrapping="Wrap"
+                                        Text="{i18n:StringLocalizer settings.translator.engine.tooltip.anyder}"/>
                                     <StackPanel Name="panelMiLMMTOptions" Margin="0,12,0,0" Visibility="Collapsed">
                                         <ui:TextBlock Margin="0,0,0,8"
                                             Text="{i18n:StringLocalizer settings.translator.engine.milmmt.apply_notice}"
                                             TextWrapping="Wrap"
                                             FontTypography="Caption"/>
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="16"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="16"/>
-                                                <ColumnDefinition Width="Auto"/>
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Grid.Column="0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <StackPanel Name="panelMiLMMTModelSelector" Margin="0,0,16,0">
                                                 <ui:TextBlock Text="{i18n:StringLocalizer settings.translator.engine.milmmt.model}" FontTypography="Caption"/>
                                                 <ComboBox Margin="0,4,0,0" Name="cbMiLMMTModelSize"
                                                     ItemsSource="{Binding ViewModel.MiLMMTModelSizeOptions}"
@@ -224,7 +220,7 @@
                                                     SelectedIndex="{Binding ViewModel.MiLMMTModelSizeIndex, Mode=TwoWay}"
                                                     SelectionChanged="MiLMMTModelOption_SelectionChanged"/>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="2">
+                                            <StackPanel Name="panelMiLMMTQuantSelector" Margin="0,0,16,0">
                                                 <ui:TextBlock Text="{i18n:StringLocalizer settings.translator.engine.milmmt.quantization}" FontTypography="Caption"/>
                                                 <ComboBox Margin="0,4,0,0" Name="cbMiLMMTQuantization"
                                                     ItemsSource="{Binding ViewModel.MiLMMTQuantizationOptions}"
@@ -232,7 +228,7 @@
                                                     SelectedIndex="{Binding ViewModel.MiLMMTQuantizationIndex, Mode=TwoWay}"
                                                     SelectionChanged="MiLMMTModelOption_SelectionChanged"/>
                                             </StackPanel>
-                                            <StackPanel Grid.Column="4">
+                                            <StackPanel>
                                                 <ui:TextBlock Text="{i18n:StringLocalizer settings.translator.engine.milmmt.device}" FontTypography="Caption"/>
                                                 <ComboBox Margin="0,4,0,0"
                                                     ItemsSource="{extensions:EnumToCollection EnumType={x:Type enums:LocalModelDevicePriority}}"
@@ -240,7 +236,7 @@
                                                     SelectedIndex="{Binding ViewModel.LocalModelDevicePriorityIndex, Mode=TwoWay}"
                                                     SelectionChanged="LocalModelDevicePriority_SelectionChanged"/>
                                             </StackPanel>
-                                        </Grid>
+                                        </StackPanel>
                                         <Grid Margin="0,12,0,0">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*"/>
@@ -249,16 +245,16 @@
                                             </Grid.ColumnDefinitions>
                                             <Border Grid.Column="0" Padding="12" BorderThickness="1" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" CornerRadius="6">
                                                 <StackPanel>
-                                                    <ui:TextBlock Text="{Binding ViewModel.SelectedMiLMMTModelDisplayName}" FontTypography="BodyStrong"/>
-                                                    <ui:TextBlock Margin="0,4,0,0" Text="{Binding ViewModel.SelectedMiLMMTDownloadSize}" FontTypography="Caption"/>
-                                                    <ui:TextBlock Margin="0,2,0,0" Text="{Binding ViewModel.SelectedMiLMMTEstimatedMemory}" FontTypography="Caption"/>
-                                                    <ui:TextBlock Margin="0,2,0,0" Text="{Binding ViewModel.SelectedMiLMMTSupportedLanguages}" FontTypography="Caption"/>
-                                                    <ui:TextBlock Margin="0,2,0,0" Text="{Binding ViewModel.SelectedMiLMMTModelStatus}" FontTypography="Caption"/>
-                                                    <ui:TextBlock Margin="0,8,0,0" Text="{Binding ViewModel.SelectedMiLMMTNote}" TextWrapping="Wrap" FontTypography="Caption"/>
+                                                    <ui:TextBlock Text="{Binding ViewModel.SelectedLocalModelDisplayName}" FontTypography="BodyStrong"/>
+                                                    <ui:TextBlock Margin="0,4,0,0" Text="{Binding ViewModel.SelectedLocalModelDownloadSize}" FontTypography="Caption"/>
+                                                    <ui:TextBlock Margin="0,2,0,0" Text="{Binding ViewModel.SelectedLocalModelEstimatedMemory}" FontTypography="Caption"/>
+                                                    <ui:TextBlock Margin="0,2,0,0" Text="{Binding ViewModel.SelectedLocalModelSupportedLanguages}" FontTypography="Caption"/>
+                                                    <ui:TextBlock Margin="0,2,0,0" Text="{Binding ViewModel.SelectedLocalModelStatus}" FontTypography="Caption"/>
+                                                    <ui:TextBlock Margin="0,8,0,0" Text="{Binding ViewModel.SelectedLocalModelNote}" TextWrapping="Wrap" FontTypography="Caption"/>
                                                     <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
                                                         <Button Margin="0,0,8,0"
                                                             Content="{i18n:StringLocalizer settings.translator.engine.milmmt.download}"
-                                                            Visibility="{Binding ViewModel.SelectedMiLMMTDownloadButtonVisibility}"
+                                                            Visibility="{Binding ViewModel.SelectedLocalModelDownloadButtonVisibility}"
                                                             Click="DownloadSelectedMiLMMTModel_Click"/>
                                                         <Button Content="{i18n:StringLocalizer settings.translator.engine.milmmt.open_directory}"
                                                             Click="OpenSelectedMiLMMTModelDirectory_Click"/>
@@ -301,6 +297,7 @@
                                                 </StackPanel>
                                             </Border>
                                         </Grid>
+                                        <StackPanel Name="panelMiLMMTStorageSection">
                                         <ui:TextBlock Margin="0,16,0,0"
                                             Text="{i18n:StringLocalizer settings.translator.engine.milmmt.storage}"
                                             FontTypography="BodyStrong"/>
@@ -366,6 +363,7 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                        </StackPanel>
                                         </StackPanel>
                                     </StackPanel>
                                 </StackPanel>
