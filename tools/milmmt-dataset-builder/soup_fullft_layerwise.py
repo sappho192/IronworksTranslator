@@ -76,8 +76,8 @@ def main() -> int:
     )
     tok = AutoTokenizer.from_pretrained(args.ft_dir, local_files_only=True)
 
-    base_sd = base_model.state_dict()
-    ft_sd = ft_model.state_dict()
+    base_sd = {k: v.clone() for k, v in base_model.state_dict().items()}
+    ft_sd = {k: v.clone() for k, v in ft_model.state_dict().items()}
     if set(base_sd.keys()) != set(ft_sd.keys()):
         raise RuntimeError("State dict key mismatch between base and Full-FT checkpoints.")
 
