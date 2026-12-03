@@ -58,7 +58,7 @@ namespace IronworksTranslator.Services
             return engine switch
             {
                 TranslatorEngine.DeepL_API => _deepLTranslator,
-                TranslatorEngine.MiLMMT or TranslatorEngine.Anyder => _miLMMTTranslator,
+                TranslatorEngine.Anyder => _miLMMTTranslator,
                 _ => _papagoTranslator,
             };
         }
@@ -98,15 +98,6 @@ namespace IronworksTranslator.Services
                 TranslatorEngine.DeepL_API => await _deepLTranslator
                     .TranslateAsync(input, sourceLanguage, targetLanguage)
                     .ConfigureAwait(false),
-                TranslatorEngine.MiLMMT => await _miLMMTTranslator
-                    .TranslateAsync(
-                        input,
-                        sourceLanguage,
-                        targetLanguage,
-                        requestKind,
-                        cancellationToken,
-                        speakerName)
-                    .ConfigureAwait(false),
                 TranslatorEngine.Anyder => await _miLMMTTranslator
                     .TranslateAsync(
                         input,
@@ -114,8 +105,7 @@ namespace IronworksTranslator.Services
                         targetLanguage,
                         requestKind,
                         cancellationToken,
-                        speakerName,
-                        AnyderModelProfiles.Default)
+                        speakerName)
                     .ConfigureAwait(false),
                 _ => input,
             };
@@ -157,7 +147,7 @@ namespace IronworksTranslator.Services
                 return requests.Select(r => r.Input).ToArray();
             }
 
-            if (engine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder)
+            if (engine == TranslatorEngine.Anyder)
             {
                 var milmmtRequests = new MiLMMTTranslationRequest[requests.Count];
                 for (var i = 0; i < requests.Count; i++)
@@ -171,12 +161,8 @@ namespace IronworksTranslator.Services
                         req.SpeakerName);
                 }
 
-                var profileOverride = engine == TranslatorEngine.Anyder
-                    ? AnyderModelProfiles.Default
-                    : null;
-
                 return await _miLMMTTranslator
-                    .TranslateBatchAsync(milmmtRequests, cancellationToken, profileOverride)
+                    .TranslateBatchAsync(milmmtRequests, cancellationToken)
                     .ConfigureAwait(false);
             }
 

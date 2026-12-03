@@ -87,7 +87,7 @@ namespace IronworksTranslator.Models.Cloudflare
             DateTime? timestampUtc = null)
         {
             var isDialogue = translationKind == MiLMMTTranslationKind.Dialogue;
-            var isLocalModel = engine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder;
+            var isLocalModel = engine == TranslatorEngine.Anyder;
             var normalizedSuggested = string.IsNullOrWhiteSpace(suggestedTranslation)
                 ? null
                 : suggestedTranslation.Trim();

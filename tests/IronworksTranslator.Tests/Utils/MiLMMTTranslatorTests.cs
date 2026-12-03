@@ -116,7 +116,7 @@ public class MiLMMTTranslatorTests
             }
             """);
 
-        var baseProfile = MiLMMTModelProfiles.Retired.Single(p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
+        var baseProfile = RetiredLocalModelProfiles.All.Single(p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
         Assert.False(baseProfile.SupportsGlossaryPrompt);
 
         var basePrompt = MiLMMTTranslator.BuildPromptForProfile(
@@ -127,7 +127,7 @@ public class MiLMMTTranslatorTests
             matcher);
         Assert.DoesNotContain("Glossary:", basePrompt);
 
-        var glossaryProfile = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0);
+        var glossaryProfile = AnyderModelProfiles.Get(AnyderModelTier.Anyder_1B);
         Assert.True(glossaryProfile.SupportsGlossaryPrompt);
         var glossaryPrompt = MiLMMTTranslator.BuildPromptForProfile(
             glossaryProfile,
@@ -188,10 +188,10 @@ public class MiLMMTTranslatorTests
             }
             """);
 
-        var v01Profile = MiLMMTModelProfiles.Retired.Single(p => p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf");
+        var v01Profile = RetiredLocalModelProfiles.All.Single(p => p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf");
         Assert.True(v01Profile.SupportsGlossaryPrompt);
         Assert.False(v01Profile.SupportsStylePrompt);
-        var v02Profile = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
+        var v02Profile = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
         Assert.True(v02Profile.SupportsGlossaryPrompt);
         Assert.True(v02Profile.SupportsStylePrompt);
 

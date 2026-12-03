@@ -45,7 +45,7 @@ namespace IronworksTranslator.Services
         }
 
         public async Task PrepareMiLMMTModelAsync(
-            MiLMMTModelProfile profile,
+            LocalModelProfile profile,
             IProgress<ModelDownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
@@ -236,18 +236,18 @@ namespace IronworksTranslator.Services
             return await source.ReadAsync(buffer.AsMemory(), readTimeout.Token).ConfigureAwait(false);
         }
 
-        internal static bool IsMiLMMTModelExists(MiLMMTModelProfile profile)
+        internal static bool IsMiLMMTModelExists(LocalModelProfile profile)
         {
             return File.Exists(profile.FilePath) && CheckMiLMMTModelFile(profile, profile.FilePath);
         }
 
-        internal static bool CheckMiLMMTModelFile(MiLMMTModelProfile profile, string filePath)
+        internal static bool CheckMiLMMTModelFile(LocalModelProfile profile, string filePath)
         {
             var fileInfo = new FileInfo(filePath);
             if (!fileInfo.Exists || fileInfo.Length != profile.FileSize)
             {
                 Log.Warning(
-                    "MiLMMT model size mismatch. Expected: {ExpectedSize}, Actual: {ActualSize}",
+                    "Local model size mismatch. Expected: {ExpectedSize}, Actual: {ActualSize}",
                     profile.FileSize,
                     fileInfo.Exists ? fileInfo.Length : -1);
                 return false;

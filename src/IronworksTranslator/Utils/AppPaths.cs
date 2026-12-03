@@ -56,26 +56,6 @@ namespace IronworksTranslator.Utils
             DataDirectory,
             "model");
 
-        public static string AnyderModelDirectory { get; } = Path.Combine(
-            ModelDirectory,
-            "anyder-e4b-v0.1");
-
-        public static string GetMiLMMTModelDirectory(MiLMMTModelSize modelSize)
-        {
-            return Path.Combine(
-                ModelDirectory,
-                modelSize switch
-                {
-                    MiLMMTModelSize.MiLMMT_1B => "milmmt-46-1b-v1.0",
-                    MiLMMTModelSize.MiLMMT_4B => "milmmt-46-4b-v1.0",
-                    MiLMMTModelSize.MiLMMT_12B => "milmmt-46-12b-v1.0",
-                    MiLMMTModelSize.MiLMMT_1B_Compact => "milmmt-46-1b-v0.1",
-                    MiLMMTModelSize.Ironworks_1B => "ironworks-translator-1b-v0.3",
-                    MiLMMTModelSize.Ironworks_4B => "ironworks-translator-4b-v0.3",
-                    _ => "ironworks-translator-1b-v0.3",
-                });
-        }
-
         public static void EnsureDirectories()
         {
             Directory.CreateDirectory(RoamingAppDataDirectory);
@@ -135,7 +115,7 @@ namespace IronworksTranslator.Utils
 
         private static void MigrateLegacyMiLMMTModels(string baseDirectory)
         {
-            foreach (var directoryPath in MiLMMTModelProfiles.AllKnown
+            foreach (var directoryPath in AnyderModelProfiles.AllKnown
                 .Select(profile => profile.DirectoryPath)
                 .Distinct(StringComparer.OrdinalIgnoreCase))
             {

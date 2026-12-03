@@ -177,7 +177,7 @@ namespace IronworksTranslator.ViewModels.Windows
                 while (Volatile.Read(ref _disposed) == 0)
                 {
                     var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
-                    if (engine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder && MaxChatMicroBatchSize > 1)
+                    if (engine == TranslatorEngine.Anyder && MaxChatMicroBatchSize > 1)
                     {
                         var burst = new List<ChatLogItem>(MaxChatMicroBatchSize) { current };
                         while (burst.Count < MaxChatMicroBatchSize && ChatQueue.q.TryTake(out var next))
@@ -222,7 +222,7 @@ namespace IronworksTranslator.ViewModels.Windows
             var requestItemIndices = new List<int>(chats.Count);
             var targetLanguage = IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
             var targetCode = (TranslationLanguageCode)targetLanguage;
-            var modelProfile = MiLMMTModelProfiles.GetEffectiveProfileForEngine(engine);
+            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
 
             // Each chat is isolated like ProcessSingleChatAsync: one failing item must not drop the rest of the burst.
             for (var i = 0; i < chats.Count; i++)
@@ -809,7 +809,7 @@ namespace IronworksTranslator.ViewModels.Windows
             if (!ContainsNativeLanguage(originalText))
             {
                 var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
-                var modelProfile = MiLMMTModelProfiles.GetEffectiveProfileForEngine(engine);
+                var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
                 text.TranslatedText = await TranslateAsync(
                     originalText,
                     sourceLanguage,
@@ -827,12 +827,12 @@ namespace IronworksTranslator.ViewModels.Windows
         internal static void PopulateTranslationMetadata(
             TranslationText text,
             TranslatorEngine engine,
-            MiLMMTModelProfile? modelProfile = null)
+            LocalModelProfile? modelProfile = null)
         {
             text.Engine = engine;
-            if (engine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder)
+            if (engine == TranslatorEngine.Anyder)
             {
-                var profile = modelProfile ?? MiLMMTModelProfiles.GetEffectiveProfileForEngine(engine)!;
+                var profile = modelProfile ?? AnyderModelProfiles.GetEffectiveProfileForEngine(engine)!;
                 text.ModelId = profile.FileName;
                 text.ModelSha256 = profile.Sha256;
             }
@@ -995,12 +995,6 @@ namespace IronworksTranslator.ViewModels.Windows
                 Tag = translationParagraph
             };
             menuItemDeepLAPI.Click += DeepLRetranslate_Click;
-            var menuItemMiLMMT = new MenuItem
-            {
-                Header = "MiLMMT",
-                Tag = translationParagraph
-            };
-            menuItemMiLMMT.Click += MiLMMTRetranslate_Click;
             var menuItemAnyder = new MenuItem
             {
                 Header = "Anyder",
@@ -1010,7 +1004,6 @@ namespace IronworksTranslator.ViewModels.Windows
 
             menuItemReTranslate.Items.Add(menuItemPapago);
             menuItemReTranslate.Items.Add(menuItemDeepLAPI);
-            menuItemReTranslate.Items.Add(menuItemMiLMMT);
             menuItemReTranslate.Items.Add(menuItemAnyder);
             contextMenu.Items.Add(menuItemReTranslate);
 
@@ -1104,12 +1097,6 @@ namespace IronworksTranslator.ViewModels.Windows
                 Tag = translationParagraph
             };
             menuItemDeepLAPI.Click += DeepLRetranslate_Click;
-            var menuItemMiLMMT = new MenuItem
-            {
-                Header = "MiLMMT",
-                Tag = translationParagraph
-            };
-            menuItemMiLMMT.Click += MiLMMTRetranslate_Click;
             var menuItemAnyder = new MenuItem
             {
                 Header = "Anyder",
@@ -1119,7 +1106,6 @@ namespace IronworksTranslator.ViewModels.Windows
 
             menuItemReTranslate.Items.Add(menuItemPapago);
             menuItemReTranslate.Items.Add(menuItemDeepLAPI);
-            menuItemReTranslate.Items.Add(menuItemMiLMMT);
             menuItemReTranslate.Items.Add(menuItemAnyder);
             contextMenu.Items.Add(menuItemReTranslate);
 
@@ -1156,7 +1142,7 @@ namespace IronworksTranslator.ViewModels.Windows
         private async Task ReTranslateParagraphAsync(TranslationParagraph tParagraph, TranslatorEngine api)
         {
             var tText = tParagraph.Text;
-            var modelProfile = MiLMMTModelProfiles.GetEffectiveProfileForEngine(api);
+            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(api);
             string newMessage = await Task.Run(() => TranslateAsync(
                 tText.OriginalText,
                 (ClientLanguage)tText.SourceLanguage,
@@ -1177,11 +1163,6 @@ namespace IronworksTranslator.ViewModels.Windows
         private async void PapagoRetranslate_Click(object sender, RoutedEventArgs e)
         {
             await HandleRetranslateClickAsync(sender, TranslatorEngine.Papago);
-        }
-
-        private async void MiLMMTRetranslate_Click(object sender, RoutedEventArgs e)
-        {
-            await HandleRetranslateClickAsync(sender, TranslatorEngine.MiLMMT);
         }
 
         private async void AnyderRetranslate_Click(object sender, RoutedEventArgs e)

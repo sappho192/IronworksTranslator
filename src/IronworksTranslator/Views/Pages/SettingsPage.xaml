@@ -201,8 +201,6 @@
                                     <Border Height="8"/>
                                     <ui:TextBlock Name="txtPapagoTooltip" FontTypography="BodyStrong" FontSize="12" Visibility="Collapsed"
                                         Text="{i18n:StringLocalizer settings.translator.engine.tooltip.papago}"/>
-                                    <ui:TextBlock Name="txtMiLMMTTooltip" FontTypography="BodyStrong" FontSize="12" Visibility="Collapsed"
-                                        Text="{i18n:StringLocalizer settings.translator.engine.tooltip.milmmt}"/>
                                     <ui:TextBlock Name="txtAnyderTooltip" FontTypography="BodyStrong" FontSize="12" Visibility="Collapsed"
                                         TextWrapping="Wrap"
                                         Text="{i18n:StringLocalizer settings.translator.engine.tooltip.anyder}"/>
@@ -214,19 +212,11 @@
                                         <StackPanel Orientation="Horizontal">
                                             <StackPanel Name="panelMiLMMTModelSelector" Margin="0,0,16,0">
                                                 <ui:TextBlock Text="{i18n:StringLocalizer settings.translator.engine.milmmt.model}" FontTypography="Caption"/>
-                                                <ComboBox Margin="0,4,0,0" Name="cbMiLMMTModelSize"
-                                                    ItemsSource="{Binding ViewModel.MiLMMTModelSizeOptions}"
-                                                    SelectedValue="{Binding ViewModel.MiLMMTModelSize, Converter={StaticResource EnumDescriptionConverter}, Mode=TwoWay}"
-                                                    SelectedIndex="{Binding ViewModel.MiLMMTModelSizeIndex, Mode=TwoWay}"
-                                                    SelectionChanged="MiLMMTModelOption_SelectionChanged"/>
-                                            </StackPanel>
-                                            <StackPanel Name="panelMiLMMTQuantSelector" Margin="0,0,16,0">
-                                                <ui:TextBlock Text="{i18n:StringLocalizer settings.translator.engine.milmmt.quantization}" FontTypography="Caption"/>
-                                                <ComboBox Margin="0,4,0,0" Name="cbMiLMMTQuantization"
-                                                    ItemsSource="{Binding ViewModel.MiLMMTQuantizationOptions}"
-                                                    SelectedValue="{Binding ViewModel.MiLMMTQuantization, Converter={StaticResource EnumDescriptionConverter}, Mode=TwoWay}"
-                                                    SelectedIndex="{Binding ViewModel.MiLMMTQuantizationIndex, Mode=TwoWay}"
-                                                    SelectionChanged="MiLMMTModelOption_SelectionChanged"/>
+                                                <ComboBox Margin="0,4,0,0" Name="cbAnyderModelTier"
+                                                    ItemsSource="{Binding ViewModel.AnyderModelTierOptions}"
+                                                    SelectedValue="{Binding ViewModel.AnyderModelTier, Converter={StaticResource EnumDescriptionConverter}, Mode=TwoWay}"
+                                                    SelectedIndex="{Binding ViewModel.AnyderModelTierIndex, Mode=TwoWay}"
+                                                    SelectionChanged="AnyderModelTier_SelectionChanged"/>
                                             </StackPanel>
                                             <StackPanel>
                                                 <ui:TextBlock Text="{i18n:StringLocalizer settings.translator.engine.milmmt.device}" FontTypography="Caption"/>

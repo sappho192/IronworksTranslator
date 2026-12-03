@@ -49,8 +49,7 @@ public class SettingsTests
         Assert.Equal(400, settings.UiSettings.ChatWindowWidth);
         Assert.Equal(200, settings.UiSettings.ChatWindowHeight);
         Assert.Equal(TranslatorEngine.Papago, settings.TranslatorSettings!.TranslatorEngine);
-        Assert.Equal(MiLMMTModelSize.Ironworks_1B, settings.TranslatorSettings.MiLMMTModelSize);
-        Assert.Equal(MiLMMTQuantization.Q8_0, settings.TranslatorSettings.MiLMMTQuantization);
+        Assert.Equal(AnyderModelTier.Anyder_E2B, settings.TranslatorSettings.AnyderModelTier);
     }
 
     [Fact]
@@ -163,204 +162,156 @@ public class SettingsTests
     }
 
     [Fact]
-    public void MiLMMTModelProfiles_ResolveSupportedProfilesAndFallbackMapping()
+    public void AnyderModelProfiles_ExposeAllThreeV01TiersAndExactMetadata()
     {
         Assert.Equal(
-            [MiLMMTModelSize.Ironworks_1B, MiLMMTModelSize.Ironworks_4B],
-            MiLMMTModelProfiles.SelectableModelSizes);
-        Assert.Equal(0, MiLMMTModelProfiles.GetSelectableModelSizeIndex(MiLMMTModelSize.Ironworks_1B));
-        Assert.Equal(1, MiLMMTModelProfiles.GetSelectableModelSizeIndex(MiLMMTModelSize.Ironworks_4B));
+            [AnyderModelTier.Anyder_1B, AnyderModelTier.Anyder_E2B, AnyderModelTier.Anyder_E4B],
+            AnyderModelProfiles.SelectableTiers);
+        Assert.Equal(0, AnyderModelProfiles.GetSelectableTierIndex(AnyderModelTier.Anyder_1B));
+        Assert.Equal(1, AnyderModelProfiles.GetSelectableTierIndex(AnyderModelTier.Anyder_E2B));
+        Assert.Equal(2, AnyderModelProfiles.GetSelectableTierIndex(AnyderModelTier.Anyder_E4B));
+        Assert.Equal(AnyderModelTier.Anyder_E2B, AnyderModelProfiles.DefaultTier);
+        Assert.Equal(AnyderModelTier.Anyder_1B, AnyderModelProfiles.EmergencyFallbackTier);
 
+        var tier1B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_1B);
+        Assert.Equal("Anyder 1B v0.1 (Q8_0)", tier1B.DisplayName);
+        Assert.Equal("sappho192/anyder-1b-v0.1", tier1B.Repository);
+        Assert.Equal("anyder-1b-v0.1.Q8_0.gguf", tier1B.FileName);
+        Assert.Equal(1069305088L, tier1B.FileSize);
+        Assert.Equal("85bee334a6977667b3aeb52f820cfe92b8b1df997aaa4a162c75e7043d4fa63f", tier1B.Sha256);
+        Assert.Equal(1.5, tier1B.EstimatedMemoryGb);
+        Assert.Equal(1.5, tier1B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
+        Assert.EndsWith("anyder-1b-v0.1", tier1B.DirectoryPath, StringComparison.OrdinalIgnoreCase);
+        Assert.True(tier1B.SupportsGlossaryPrompt);
+        Assert.True(tier1B.SupportsStylePrompt);
+        Assert.Contains("huggingface.co", tier1B.DownloadUrl);
+        Assert.EndsWith(tier1B.FileName, tier1B.FilePath);
+
+        var tierE2B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
+        Assert.Equal("Anyder E2B v0.1 (Q5_K_M)", tierE2B.DisplayName);
+        Assert.Equal("sappho192/anyder-e2b-v0.1", tierE2B.Repository);
+        Assert.Equal("anyder-e2b-v0.1.Q5_K_M.gguf", tierE2B.FileName);
+        Assert.Equal(3011133152L, tierE2B.FileSize);
+        Assert.Equal("c5fda1367962021bd1ead9bafd1d55c95ff77b6017fe302cafd21f569e7086ae", tierE2B.Sha256);
+        Assert.Equal(2.2, tierE2B.EstimatedMemoryGb);
+        Assert.Equal(3.4, tierE2B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
+        Assert.EndsWith("anyder-e2b-v0.1", tierE2B.DirectoryPath, StringComparison.OrdinalIgnoreCase);
+        Assert.True(tierE2B.SupportsGlossaryPrompt);
+        Assert.True(tierE2B.SupportsStylePrompt);
+
+        var tierE4B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E4B);
+        Assert.Equal("Anyder E4B v0.1 (Q6_K)", tierE4B.DisplayName);
+        Assert.Equal("sappho192/anyder-e4b-v0.1", tierE4B.Repository);
+        Assert.Equal("anyder-e4b-v0.1.Q6_K.gguf", tierE4B.FileName);
+        Assert.Equal(6172056480L, tierE4B.FileSize);
+        Assert.Equal("33f2a12d97c4b3765dd6c7ffc721986f56f3bc081a2f1f67c352cdf5b2eb903d", tierE4B.Sha256);
+        Assert.Equal(4.3, tierE4B.EstimatedMemoryGb);
+        Assert.Equal(6.6, tierE4B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
+        Assert.EndsWith("anyder-e4b-v0.1", tierE4B.DirectoryPath, StringComparison.OrdinalIgnoreCase);
+        Assert.True(tierE4B.SupportsGlossaryPrompt);
+        Assert.True(tierE4B.SupportsStylePrompt);
         Assert.Equal(
-            [MiLMMTQuantization.Q5_K_M, MiLMMTQuantization.Q8_0],
-            MiLMMTModelProfiles.SelectableQuantizations);
-        Assert.Equal(0, MiLMMTModelProfiles.GetSelectableQuantizationIndex(MiLMMTQuantization.Q5_K_M));
-        Assert.Equal(1, MiLMMTModelProfiles.GetSelectableQuantizationIndex(MiLMMTQuantization.Q8_0));
-
-        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0));
-        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q5_K_M));
-        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M));
-        Assert.True(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q8_0));
-        Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q4_K_M));
-        Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q4_K_M));
-        Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.MiLMMT_1B, MiLMMTQuantization.Q8_0));
-        Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.MiLMMT_4B, MiLMMTQuantization.Q4_K_M));
-        Assert.False(MiLMMTModelProfiles.IsSupported(MiLMMTModelSize.MiLMMT_12B, MiLMMTQuantization.Q4_K_M));
-
-        Assert.Equal(MiLMMTModelSize.Ironworks_1B, MiLMMTModelProfiles.GetFallbackModelSize(MiLMMTModelSize.MiLMMT_1B));
-        Assert.Equal(MiLMMTModelSize.Ironworks_1B, MiLMMTModelProfiles.GetFallbackModelSize(MiLMMTModelSize.MiLMMT_1B_Compact));
-        Assert.Equal(MiLMMTModelSize.Ironworks_4B, MiLMMTModelProfiles.GetFallbackModelSize(MiLMMTModelSize.MiLMMT_4B));
-        Assert.Equal(MiLMMTModelSize.Ironworks_4B, MiLMMTModelProfiles.GetFallbackModelSize(MiLMMTModelSize.MiLMMT_12B));
-
-        Assert.Equal(MiLMMTQuantization.Q8_0, MiLMMTModelProfiles.GetDefaultQuantization(MiLMMTModelSize.Ironworks_1B));
-        Assert.Equal(MiLMMTQuantization.Q5_K_M, MiLMMTModelProfiles.GetDefaultQuantization(MiLMMTModelSize.Ironworks_4B));
-
-        var profile = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
-        Assert.Contains("huggingface.co", profile.DownloadUrl);
-        Assert.EndsWith(profile.FileName, profile.FilePath);
+            [
+                TranslationLanguageCode.Japanese,
+                TranslationLanguageCode.English,
+                TranslationLanguageCode.German,
+                TranslationLanguageCode.French,
+                TranslationLanguageCode.Korean,
+            ],
+            tierE4B.SupportedLanguages);
     }
 
     [Fact]
-    public void MiLMMTModelProfiles_ExposeOfficialV03ModelsAndRetirePriorModels()
+    public void RetiredLocalModelProfiles_RetiresV03AndPriorModelsWithTemporaryFallback()
     {
-        var iw1bQ8 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0);
-        Assert.Equal("Ironworks Translator 1B v0.3 Q8_0", iw1bQ8.DisplayName);
-        Assert.Equal("sappho192/ironworks-translator-1b-v0.3", iw1bQ8.Repository);
-        Assert.Equal("ironworks-translator-1b-v0.3.Q8_0.gguf", iw1bQ8.FileName);
-        Assert.Equal(1069305120, iw1bQ8.FileSize);
-        Assert.Equal("61dc6b62abde0004c3fa44027506612ff9d36134e3f867a0068d476e80479a37", iw1bQ8.Sha256);
-        Assert.EndsWith("ironworks-translator-1b-v0.3", iw1bQ8.DirectoryPath);
-        Assert.True(iw1bQ8.SupportsGlossaryPrompt);
-        Assert.True(iw1bQ8.SupportsStylePrompt);
-        Assert.True(iw1bQ8.Supports(TranslationLanguageCode.German));
-        Assert.True(iw1bQ8.Supports(TranslationLanguageCode.French));
-
-        var iw1bQ5 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q5_K_M);
-        Assert.Equal("Ironworks Translator 1B v0.3 Q5_K_M", iw1bQ5.DisplayName);
-        Assert.Equal(851344672, iw1bQ5.FileSize);
-        Assert.Equal("841efaf257644adead942c949dfd5ade6666e87d0a6879f7e07354e06c31a02a", iw1bQ5.Sha256);
-        Assert.True(iw1bQ5.SupportsGlossaryPrompt);
-        Assert.True(iw1bQ5.SupportsStylePrompt);
-
-        var iw4bQ5 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
-        Assert.Equal("Ironworks Translator 4B v0.3 Q5_K_M", iw4bQ5.DisplayName);
-        Assert.Equal("sappho192/ironworks-translator-4b-v0.3", iw4bQ5.Repository);
-        Assert.Equal("ironworks-translator-4b-v0.3.Q5_K_M.gguf", iw4bQ5.FileName);
-        Assert.Equal(2829697152, iw4bQ5.FileSize);
-        Assert.Equal("1aa3fe5407d3da23ff86a5b3ba68ef5e0b60483b162f79b15d9d6e6ae43276ce", iw4bQ5.Sha256);
-        Assert.True(iw4bQ5.SupportsGlossaryPrompt);
-        Assert.True(iw4bQ5.SupportsStylePrompt);
-
-        var iw4bQ8 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q8_0);
-        Assert.Equal("Ironworks Translator 4B v0.3 Q8_0", iw4bQ8.DisplayName);
-        Assert.Equal("ironworks-translator-4b-v0.3.Q8_0.gguf", iw4bQ8.FileName);
-        Assert.Equal(4130400864, iw4bQ8.FileSize);
-        Assert.Equal("4a9d37b6d9a088add03dbfc567acea01f9968cc272620f919cb04ef795f8510d", iw4bQ8.Sha256);
-        Assert.True(iw4bQ8.SupportsGlossaryPrompt);
-        Assert.True(iw4bQ8.SupportsStylePrompt);
-
-        var retiredFallbacks = MiLMMTModelProfiles.Retired
+        var retiredFallbacks = RetiredLocalModelProfiles.All
             .Where(profile => profile.AllowTemporaryFallback)
             .ToArray();
-        Assert.Equal(18, retiredFallbacks.Length);
+        Assert.Equal(22, retiredFallbacks.Length);
+        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.3.Q8_0.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
+        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.3.Q5_K_M.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
+        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.3.Q5_K_M.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
+        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.3.Q8_0.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
         Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.2.Q8_0.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
         Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.2.Q4_K_M.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
-        Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-4B-v1.0.Q4_K_M.gguf");
-        Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-12B-v1.0.Q4_K_M.gguf");
+        Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf" && !p.SupportsGlossaryPrompt && !p.SupportsStylePrompt);
         Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.1.Q8_0.gguf" && p.SupportsGlossaryPrompt && !p.SupportsStylePrompt);
         Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf" && p.SupportsGlossaryPrompt && !p.SupportsStylePrompt);
 
         var retiredCompact = Assert.Single(
-            MiLMMTModelProfiles.Retired,
-            profile => profile.Size == MiLMMTModelSize.MiLMMT_1B_Compact);
+            RetiredLocalModelProfiles.All,
+            profile => profile.Id == "milmmt-46-1b-v0.1-compact");
         Assert.False(retiredCompact.AllowTemporaryFallback);
-        Assert.DoesNotContain(MiLMMTModelSize.MiLMMT_1B_Compact, MiLMMTModelProfiles.SelectableModelSizes);
         Assert.Equal(
             new[] { retiredCompact },
-            MiLMMTModelProfiles.GetDownloadedRetiredProfiles(profile => profile == retiredCompact));
+            AnyderModelProfiles.GetDownloadedRetiredProfiles(profile => profile == retiredCompact));
     }
 
     [Fact]
-    public void MiLMMTModelProfiles_ResolveEffectiveProfile_PrefersV03ThenMatchingNewestFallback()
+    public void AnyderModelProfiles_ResolveEffectiveProfile_PrefersAnyderThenMatchingNewestFallback()
     {
-        var target4BQ5 = MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
-        var retiredIw4Bv02Q4 = MiLMMTModelProfiles.Retired.Single(p =>
-            p.FileName == "ironworks-translator-4b-v0.2.Q4_K_M.gguf");
-        var retiredIw4Bv01Q4 = MiLMMTModelProfiles.Retired.Single(p =>
-            p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf");
-        var retiredStock4Bv10Q4 = MiLMMTModelProfiles.Retired.Single(p =>
-            p.FileName == "MiLMMT-46-4B-v1.0.Q4_K_M.gguf");
-        var retiredStock4Bv01Q8 = MiLMMTModelProfiles.Retired.Single(p =>
-            p.FileName == "MiLMMT-46-4B-v0.1.Q8_0.gguf");
-        var retiredStock1Bv10Q8 = MiLMMTModelProfiles.Retired.Single(p =>
-            p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
+        var targetE2B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
+        var target1B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_1B);
+        var retiredV034BQ5 = RetiredLocalModelProfiles.All.Single(p => p.FileName == "ironworks-translator-4b-v0.3.Q5_K_M.gguf");
+        var retiredV031BQ8 = RetiredLocalModelProfiles.All.Single(p => p.FileName == "ironworks-translator-1b-v0.3.Q8_0.gguf");
+        var retiredV024BQ4 = RetiredLocalModelProfiles.All.Single(p => p.FileName == "ironworks-translator-4b-v0.2.Q4_K_M.gguf");
+        var retiredV014BQ4 = RetiredLocalModelProfiles.All.Single(p => p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf");
+        var retiredStock4Bv10 = RetiredLocalModelProfiles.All.Single(p => p.FileName == "MiLMMT-46-4B-v1.0.Q4_K_M.gguf");
+        var retiredStock1Bv10 = RetiredLocalModelProfiles.All.Single(p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
 
         Assert.Equal(
-            target4BQ5,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == target4BQ5 || p == retiredIw4Bv02Q4));
+            targetE2B,
+            AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, p => p == targetE2B || p == retiredV034BQ5));
         Assert.Equal(
-            retiredIw4Bv02Q4,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredIw4Bv01Q4 || p == retiredIw4Bv02Q4));
+            retiredV034BQ5,
+            AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, p => p == retiredV031BQ8 || p == retiredV034BQ5 || p == retiredV024BQ4));
         Assert.Equal(
-            retiredIw4Bv01Q4,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv10Q4 || p == retiredIw4Bv01Q4));
+            retiredV031BQ8,
+            AnyderModelProfiles.ResolveEffectiveProfile(target1B, p => p == retiredV031BQ8 || p == retiredV034BQ5));
         Assert.Equal(
-            retiredStock4Bv10Q4,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv10Q4 || p == retiredStock4Bv01Q8));
+            retiredV024BQ4,
+            AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, p => p == retiredStock1Bv10 || p == retiredV014BQ4 || p == retiredV024BQ4));
         Assert.Equal(
-            retiredStock4Bv01Q8,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8 || p == retiredStock4Bv01Q8));
+            retiredV014BQ4,
+            AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, p => p == retiredStock1Bv10 || p == retiredStock4Bv10 || p == retiredV014BQ4));
         Assert.Equal(
-            retiredStock1Bv10Q8,
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, p => p == retiredStock1Bv10Q8));
+            retiredStock4Bv10,
+            AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, p => p == retiredStock1Bv10 || p == retiredStock4Bv10));
+        Assert.Equal(
+            retiredStock1Bv10,
+            AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, p => p == retiredStock1Bv10));
         Assert.Null(
-            MiLMMTModelProfiles.ResolveEffectiveProfile(target4BQ5, _ => false));
+            AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, _ => false));
     }
 
-    [Fact]
-    public void MiLMMTModelProfiles_PreferredAvailableProfile_UsesDownloadedFallbackForSelectedSize()
+    [Theory]
+    [InlineData(MiLMMTModelSize.Ironworks_1B, AnyderModelTier.Anyder_1B)]
+    [InlineData(MiLMMTModelSize.MiLMMT_1B, AnyderModelTier.Anyder_1B)]
+    [InlineData(MiLMMTModelSize.MiLMMT_1B_Compact, AnyderModelTier.Anyder_1B)]
+    [InlineData(MiLMMTModelSize.Ironworks_4B, AnyderModelTier.Anyder_E2B)]
+    [InlineData(MiLMMTModelSize.MiLMMT_4B, AnyderModelTier.Anyder_E2B)]
+    [InlineData(MiLMMTModelSize.MiLMMT_12B, AnyderModelTier.Anyder_E2B)]
+    public void NormalizeSettings_MigratesLegacyModelSizeToExpectedAnyderTier(
+        MiLMMTModelSize legacySize,
+        AnyderModelTier expectedTier)
     {
-        var expected = MiLMMTModelProfiles.Get(
-            MiLMMTModelSize.Ironworks_4B,
-            MiLMMTQuantization.Q5_K_M);
+        var settings = IronworksSettings.CreateDefault();
+        settings.TranslatorSettings!.HasExplicitAnyderModelTier = false;
+        settings.TranslatorSettings.LegacyMiLMMTModelSize = legacySize;
 
-        var selected = MiLMMTModelProfiles.FindPreferredAvailableProfile(
-            MiLMMTModelSize.Ironworks_4B,
-            MiLMMTQuantization.Q8_0,
-            profile => profile == expected);
+        IronworksSettings.NormalizeSettings(settings);
 
-        Assert.Equal(expected, selected);
-    }
-
-    [Fact]
-    public void MiLMMTModelProfiles_PreferredAvailableProfile_PreservesAvailablePreferredQuantization()
-    {
-        var expected = MiLMMTModelProfiles.Get(
-            MiLMMTModelSize.Ironworks_4B,
-            MiLMMTQuantization.Q8_0);
-
-        var selected = MiLMMTModelProfiles.FindPreferredAvailableProfile(
-            MiLMMTModelSize.Ironworks_4B,
-            MiLMMTQuantization.Q8_0,
-            profile => profile.Quantization is MiLMMTQuantization.Q5_K_M or MiLMMTQuantization.Q8_0);
-
-        Assert.Equal(expected, selected);
-    }
-
-    [Fact]
-    public void NormalizeSettings_MigratesRetiredStockMiLMMTSizeAndQ4ToSupportedQuantization()
-    {
-        var settings4b = IronworksSettings.CreateDefault();
-        settings4b.TranslatorSettings!.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_4B;
-        settings4b.TranslatorSettings.MiLMMTQuantization = MiLMMTQuantization.Q8_0;
-        IronworksSettings.NormalizeSettings(settings4b);
-        Assert.Equal(MiLMMTModelSize.Ironworks_4B, settings4b.TranslatorSettings.MiLMMTModelSize);
-        Assert.Equal(MiLMMTQuantization.Q8_0, settings4b.TranslatorSettings.MiLMMTQuantization);
-
-        var settings12b = IronworksSettings.CreateDefault();
-        settings12b.TranslatorSettings!.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_12B;
-        settings12b.TranslatorSettings.MiLMMTQuantization = MiLMMTQuantization.Q4_K_M;
-        IronworksSettings.NormalizeSettings(settings12b);
-        Assert.Equal(MiLMMTModelSize.Ironworks_4B, settings12b.TranslatorSettings.MiLMMTModelSize);
-        Assert.Equal(MiLMMTQuantization.Q5_K_M, settings12b.TranslatorSettings.MiLMMTQuantization);
-
-        var settings1b = IronworksSettings.CreateDefault();
-        settings1b.TranslatorSettings!.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_1B;
-        settings1b.TranslatorSettings.MiLMMTQuantization = MiLMMTQuantization.Q4_K_M;
-        IronworksSettings.NormalizeSettings(settings1b);
-        Assert.Equal(MiLMMTModelSize.Ironworks_1B, settings1b.TranslatorSettings.MiLMMTModelSize);
-        Assert.Equal(MiLMMTQuantization.Q8_0, settings1b.TranslatorSettings.MiLMMTQuantization);
+        Assert.Equal(expectedTier, settings.TranslatorSettings.AnyderModelTier);
+        Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
     }
 
     [Fact]
     public void MiLMMTModelStorageItem_CompatibilityChangesOnlyAtMemoryThresholds()
     {
-        var profile = MiLMMTModelProfiles.Get(
-            MiLMMTModelSize.Ironworks_4B,
-            MiLMMTQuantization.Q5_K_M);
+        var profile = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
         const ulong gib = 1024UL * 1024UL * 1024UL;
 
+        // E2B CPU RAM estimate is 3.4 GB (comfortable >= 7.4 GB, tight >= 3.4 GB)
         var comfortable = new SystemResourceSnapshot(16 * gib, 8 * gib, null, null, null);
         var stillComfortable = new SystemResourceSnapshot(16 * gib, 8 * gib + 256UL * 1024UL * 1024UL, null, null, null);
         var tight = new SystemResourceSnapshot(16 * gib, 9 * gib, null, null, null);
@@ -383,44 +334,51 @@ public class SettingsTests
             [profile], comfortable, stillComfortable, LocalModelDevicePriority.Cpu));
         Assert.True(MiLMMTModelStorageItem.HasCompatibilityChanged(
             [profile], comfortable, tight, LocalModelDevicePriority.Cpu));
+
+        // E2B GPU VRAM estimate is 2.2 GB (comfortable >= 6.2 GB VRAM available)
+        var gpuComfortable = new SystemResourceSnapshot(16 * gib, 8 * gib, 12 * gib, 5 * gib, "RTX");
+        var gpuTight = new SystemResourceSnapshot(16 * gib, 8 * gib, 8 * gib, 4 * gib, "RTX");
+        Assert.Equal(
+            MiLMMTResourceCompatibility.Comfortable,
+            MiLMMTModelStorageItem.GetCompatibility(profile, gpuComfortable, LocalModelDevicePriority.Cuda));
+        Assert.Equal(
+            MiLMMTResourceCompatibility.Tight,
+            MiLMMTModelStorageItem.GetCompatibility(profile, gpuTight, LocalModelDevicePriority.Cuda));
     }
 
     [Fact]
-    public void NormalizeLegacySettingsYaml_ReplacesRemovedJaKoEngine()
+    public void NormalizeLegacySettingsYaml_MigratesLegacyLocalEnginesToAnyder()
     {
-        var yaml = """
+        var jaKoYaml = """
             translator_settings:
               translator_engine: Ironworks_Ja_Ko
             """;
+        var normalizedJaKo = IronworksSettings.NormalizeLegacySettingsYaml(jaKoYaml);
+        Assert.Contains("translator_engine: Anyder", normalizedJaKo);
+        Assert.DoesNotContain("Ironworks_Ja_Ko", normalizedJaKo);
 
-        var normalized = IronworksSettings.NormalizeLegacySettingsYaml(yaml);
-
-        Assert.Contains("translator_engine: MiLMMT", normalized);
-        Assert.DoesNotContain("Ironworks_Ja_Ko", normalized);
-    }
-
-    [Fact]
-    public void NormalizeLegacySettingsYaml_CorrectsMiLLMTEnumNames()
-    {
-        var yaml = """
+        var milmmtYaml = """
             translator_settings:
               translator_engine: MiLLMT
               milmmt_model_size: MiLLMT_4B
             """;
-
-        var normalized = IronworksSettings.NormalizeLegacySettingsYaml(yaml);
-
-        Assert.Contains("translator_engine: MiLMMT", normalized);
-        Assert.Contains("milmmt_model_size: MiLMMT_4B", normalized);
-        Assert.DoesNotContain("MiLLMT", normalized);
+        var normalizedMiLMMT = IronworksSettings.NormalizeLegacySettingsYaml(milmmtYaml);
+        Assert.Contains("translator_engine: Anyder", normalizedMiLMMT);
+        Assert.Contains("milmmt_model_size: MiLMMT_4B", normalizedMiLMMT);
+        Assert.DoesNotContain("MiLLMT", normalizedMiLMMT);
     }
 
     [Theory]
-    [InlineData("MiLLMT", "MiLLMT_4B")]
-    [InlineData("MiLMMT", "MiLMMT_4B")]
-    public void DeserializeSettings_AcceptsLegacyAndCorrectedMiLMMTWireValues(
+    [InlineData("MiLLMT", "MiLLMT_4B", AnyderModelTier.Anyder_E2B)]
+    [InlineData("MiLMMT", "MiLMMT_4B", AnyderModelTier.Anyder_E2B)]
+    [InlineData("MiLMMT", "Ironworks_4B", AnyderModelTier.Anyder_E2B)]
+    [InlineData("MiLMMT", "Ironworks_1B", AnyderModelTier.Anyder_1B)]
+    [InlineData("MiLMMT", "MiLMMT_1B", AnyderModelTier.Anyder_1B)]
+    [InlineData("MiLMMT", "MiLMMT_12B", AnyderModelTier.Anyder_E2B)]
+    public void DeserializeSettings_MigratesV6MiLMMTSettingsToAnyderAndTier(
         string engineValue,
-        string modelSizeValue)
+        string modelSizeValue,
+        AnyderModelTier expectedTier)
     {
         var yaml = $$"""
             ui_settings:
@@ -430,7 +388,7 @@ public class SettingsTests
             translator_settings:
               translator_engine: {{engineValue}}
               milmmt_model_size: {{modelSizeValue}}
-              milmmt_quantization: Q4_K_M
+              milmmt_quantization: Q5_K_M
               local_model_device_priority: Cuda
               local_model_device_priority_user_selected: true
             channel_settings:
@@ -439,97 +397,87 @@ public class SettingsTests
 
         var settings = IronworksSettings.DeserializeSettings(yaml);
 
-        Assert.Equal(TranslatorEngine.MiLMMT, settings.TranslatorSettings!.TranslatorEngine);
-        Assert.Equal(MiLMMTModelSize.MiLMMT_4B, settings.TranslatorSettings.MiLMMTModelSize);
-        Assert.Equal(MiLMMTQuantization.Q4_K_M, settings.TranslatorSettings.MiLMMTQuantization);
+        Assert.Equal(TranslatorEngine.Anyder, settings.TranslatorSettings!.TranslatorEngine);
+        Assert.Equal(expectedTier, settings.TranslatorSettings.AnyderModelTier);
+        Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
         Assert.Equal(LocalModelDevicePriority.Cuda, settings.TranslatorSettings.LocalModelDevicePriority);
         Assert.True(settings.TranslatorSettings.LocalModelDevicePriorityUserSelected);
+
+        var reserialized = IronworksSettings.SerializeSettings(settings);
+        Assert.Contains("translator_engine: Anyder", reserialized);
+        Assert.Contains($"anyder_model_tier: {expectedTier}", reserialized);
+        Assert.DoesNotContain("milmmt_model_size:", reserialized);
     }
 
     [Fact]
-    public void SerializeSettings_UsesCurrentSchemaMiLMMTWireValues()
+    public void DeserializeSettings_PreservesExplicitAnyderTierOverLegacyModelSize()
     {
-        var settings = IronworksSettings.CreateDefault();
-        settings.TranslatorSettings!.TranslatorEngine = TranslatorEngine.MiLMMT;
-        settings.TranslatorSettings.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_4B;
-        settings.TranslatorSettings.MiLMMTQuantization = MiLMMTQuantization.Q4_K_M;
+        var yaml = """
+            ui_settings:
+              is_tos_displayed: true
+            chat_ui_settings:
+              font: KoPubWorld Dotum
+            translator_settings:
+              translator_engine: Anyder
+              anyder_model_tier: Anyder_E4B
+              milmmt_model_size: Ironworks_1B
+            channel_settings:
+              preset_name: Default
+            """;
 
-        var serialized = IronworksSettings.SerializeSettings(settings);
+        var settings = IronworksSettings.DeserializeSettings(yaml);
 
-        Assert.Contains("translator_engine: MiLMMT", serialized);
-        Assert.Contains("milmmt_model_size: MiLMMT_4B", serialized);
-        Assert.DoesNotContain("translator_engine: MiLLMT", serialized);
-        Assert.DoesNotContain("milmmt_model_size: MiLLMT_4B", serialized);
+        Assert.Equal(TranslatorEngine.Anyder, settings.TranslatorSettings!.TranslatorEngine);
+        Assert.Equal(AnyderModelTier.Anyder_E4B, settings.TranslatorSettings.AnyderModelTier);
+        Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
     }
 
     [Fact]
-    public void SerializeLegacyV1Settings_UsesBeta2MiLMMTWireValues()
-    {
-        var settings = IronworksSettings.CreateDefault();
-        settings.TranslatorSettings!.TranslatorEngine = TranslatorEngine.MiLMMT;
-        settings.TranslatorSettings.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_4B;
-        settings.TranslatorSettings.MiLMMTQuantization = MiLMMTQuantization.Q4_K_M;
-
-        var serialized = IronworksSettings.SerializeLegacyV1Settings(settings);
-
-        Assert.Contains("translator_engine: MiLLMT", serialized);
-        Assert.Contains("milmmt_model_size: MiLLMT_4B", serialized);
-        Assert.DoesNotContain("translator_engine: MiLMMT", serialized);
-        Assert.DoesNotContain("milmmt_model_size: MiLMMT_4B", serialized);
-
-        var beta2Deserializer = new DeserializerBuilder()
-            .WithNamingConvention(UnderscoredNamingConvention.Instance)
-            .IgnoreUnmatchedProperties()
-            .Build();
-        var beta2Settings = beta2Deserializer.Deserialize<Beta2SettingsContract>(serialized);
-
-        Assert.Equal(
-            Beta2TranslatorEngine.MiLLMT,
-            beta2Settings.TranslatorSettings!.TranslatorEngine);
-        Assert.Equal(
-            Beta2MiLMMTModelSize.MiLLMT_4B,
-            beta2Settings.TranslatorSettings.MiLMMTModelSize);
-    }
-
-    [Fact]
-    public void SerializeLegacyV1Settings_FallsBackFromNewerModelValues()
-    {
-        var settings = IronworksSettings.CreateDefault();
-        settings.TranslatorSettings!.TranslatorEngine = TranslatorEngine.MiLMMT;
-        settings.TranslatorSettings.MiLMMTModelSize = MiLMMTModelSize.MiLMMT_1B_Compact;
-
-        var serialized = IronworksSettings.SerializeLegacyV1Settings(settings);
-        var beta2Deserializer = new DeserializerBuilder()
-            .WithNamingConvention(UnderscoredNamingConvention.Instance)
-            .IgnoreUnmatchedProperties()
-            .Build();
-        var beta2Settings = beta2Deserializer.Deserialize<Beta2SettingsContract>(serialized);
-
-        Assert.Contains("milmmt_model_size: MiLLMT_1B", serialized);
-        Assert.DoesNotContain("MiLMMT_1B_Compact", serialized);
-        Assert.Equal(
-            Beta2MiLMMTModelSize.MiLLMT_1B,
-            beta2Settings.TranslatorSettings!.MiLMMTModelSize);
-    }
-
-    [Fact]
-    public void SerializeLegacyV1Settings_FallsBackFromAnyderEngine()
+    public void SerializeSettings_UsesCurrentSchemaAnyderWireValues()
     {
         var settings = IronworksSettings.CreateDefault();
         settings.TranslatorSettings!.TranslatorEngine = TranslatorEngine.Anyder;
+        settings.TranslatorSettings.AnyderModelTier = AnyderModelTier.Anyder_E4B;
+
+        var serialized = IronworksSettings.SerializeSettings(settings);
+
+        Assert.Contains("translator_engine: Anyder", serialized);
+        Assert.Contains("anyder_model_tier: Anyder_E4B", serialized);
+        Assert.DoesNotContain("milmmt_model_size:", serialized);
+    }
+
+    [Theory]
+    [InlineData(AnyderModelTier.Anyder_1B, "MiLLMT_1B")]
+    [InlineData(AnyderModelTier.Anyder_E2B, "MiLLMT_4B")]
+    [InlineData(AnyderModelTier.Anyder_E4B, "MiLLMT_4B")]
+    public void SerializeLegacyV1Settings_UsesBeta2CompatibleWireValuesForAnyder(
+        AnyderModelTier tier,
+        string expectedWireSize)
+    {
+        var expectedBeta2Size = Enum.Parse<Beta2MiLMMTModelSize>(expectedWireSize);
+        var settings = IronworksSettings.CreateDefault();
+        settings.TranslatorSettings!.TranslatorEngine = TranslatorEngine.Anyder;
+        settings.TranslatorSettings.AnyderModelTier = tier;
 
         var serialized = IronworksSettings.SerializeLegacyV1Settings(settings);
+
+        Assert.Contains("translator_engine: MiLLMT", serialized);
+        Assert.Contains($"milmmt_model_size: {expectedWireSize}", serialized);
+        Assert.DoesNotContain("translator_engine: Anyder", serialized);
+        Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
+
         var beta2Deserializer = new DeserializerBuilder()
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
             .IgnoreUnmatchedProperties()
             .Build();
         var beta2Settings = beta2Deserializer.Deserialize<Beta2SettingsContract>(serialized);
 
-        Assert.Contains("translator_engine: MiLLMT", serialized);
-        Assert.DoesNotContain("translator_engine: Anyder", serialized);
         Assert.Equal(
             Beta2TranslatorEngine.MiLLMT,
             beta2Settings.TranslatorSettings!.TranslatorEngine);
+        Assert.Equal(
+            expectedBeta2Size,
+            beta2Settings.TranslatorSettings.MiLMMTModelSize);
     }
 
     [Fact]
@@ -587,8 +535,8 @@ public class SettingsTests
     }
 
     [Theory]
-    [InlineData(2, TranslatorEngine.MiLMMT)]
-    [InlineData(3, TranslatorEngine.Anyder)]
+    [InlineData(2, TranslatorEngine.Anyder)]
+    [InlineData(3, TranslatorEngine.Papago)]
     [InlineData(99, TranslatorEngine.Papago)]
     public void NormalizeSettings_PreservesDefinedEnginesAndResetsUnknownNumericValues(
         int numericValue,
@@ -640,50 +588,20 @@ public class SettingsTests
     }
 
     [Fact]
-    public void TranslatorEngine_DoesNotExposeRemovedJaKoEngine()
+    public void TranslatorEngine_ExposesOnlyPapagoDeepLAndAnyder()
     {
         var engines = Enum.GetValues<TranslatorEngine>();
         var expectedEngines = new[]
         {
             TranslatorEngine.Papago,
             TranslatorEngine.DeepL_API,
-            TranslatorEngine.MiLMMT,
             TranslatorEngine.Anyder,
         };
 
         Assert.Equal(expectedEngines, engines);
         Assert.DoesNotContain("Ironworks_Ja_Ko", Enum.GetNames<TranslatorEngine>());
-        Assert.Equal(2, (int)TranslatorEngine.MiLMMT);
-        Assert.Equal(3, (int)TranslatorEngine.Anyder);
-    }
-
-    [Fact]
-    public void AnyderModelProfiles_ExposesSingleQ6KProfile()
-    {
-        var profile = AnyderModelProfiles.Default;
-
-        Assert.Equal("Anyder E4B v0.1 Q6_K", profile.DisplayName);
-        Assert.Equal(MiLMMTQuantization.Q6_K, profile.Quantization);
-        Assert.Equal("sappho192/anyder-e4b-v0.1", profile.Repository);
-        Assert.Equal("anyder-e4b-v0.1.Q6_K.gguf", profile.FileName);
-        Assert.Equal(6172056480L, profile.FileSize);
-        Assert.Equal(
-            "33f2a12d97c4b3765dd6c7ffc721986f56f3bc081a2f1f67c352cdf5b2eb903d",
-            profile.Sha256);
-        Assert.Equal(6.8, profile.EstimatedMemoryGb);
-        Assert.True(profile.SupportsGlossaryPrompt);
-        Assert.True(profile.SupportsStylePrompt);
-        Assert.EndsWith("anyder-e4b-v0.1", profile.DirectoryPath, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(
-            [
-                TranslationLanguageCode.Japanese,
-                TranslationLanguageCode.English,
-                TranslationLanguageCode.German,
-                TranslationLanguageCode.French,
-                TranslationLanguageCode.Korean,
-            ],
-            profile.SupportedLanguages);
-        Assert.Same(profile, MiLMMTModelProfiles.GetEffectiveProfileForEngine(TranslatorEngine.Anyder));
+        Assert.DoesNotContain("MiLMMT", Enum.GetNames<TranslatorEngine>());
+        Assert.Equal(2, (int)TranslatorEngine.Anyder);
     }
 
     [Fact]

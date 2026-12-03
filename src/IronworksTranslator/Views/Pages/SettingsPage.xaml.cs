@@ -27,8 +27,7 @@ namespace IronworksTranslator.Views.Pages
         // The engine in effect before the current selection, restored when a local model cannot be prepared.
         private Models.Enums.TranslatorEngine _lastAcceptedTranslatorEngine;
         private bool _isChangingDevicePrioritySelection;
-        private MiLMMTModelSize _lastAvailableMiLMMTModelSize;
-        private MiLMMTQuantization _lastAvailableMiLMMTQuantization;
+        private AnyderModelTier _lastAvailableAnyderModelTier;
         private LocalModelDevicePriority _previousLocalModelDevicePriority;
         private SystemResourceSnapshot? _lastSystemResourceSnapshot;
         private readonly DispatcherTimer resourceTimer;
@@ -247,17 +246,12 @@ namespace IronworksTranslator.Views.Pages
             _lastAcceptedTranslatorEngine = ViewModel.TranslatorEngine;
         }
 
-        private void MiLMMTModelOption_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void AnyderModelTier_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isInitialized || _isChangingTranslatorSelection) return;
 
-            if (sender is ComboBox { Name: nameof(cbMiLMMTModelSize) })
-            {
-                TrySelectDownloadedMiLMMTProfileForSelectedSize();
-            }
-
             UpdateMiLMMTProfileSummary();
-            if (ViewModel.TranslatorEngine == Models.Enums.TranslatorEngine.MiLMMT)
+            if (ViewModel.TranslatorEngine == Models.Enums.TranslatorEngine.Anyder)
             {
                 EnsureLocalTranslatorModelReady(ViewModel.TranslatorEngine, cbTranslator);
             }
@@ -355,7 +349,7 @@ namespace IronworksTranslator.Views.Pages
             }
         }
 
-        private static void OpenMiLMMTModelDirectory(MiLMMTModelProfile profile)
+        private static void OpenMiLMMTModelDirectory(LocalModelProfile profile)
         {
             Directory.CreateDirectory(profile.DirectoryPath);
             Process.Start(new ProcessStartInfo
@@ -365,7 +359,7 @@ namespace IronworksTranslator.Views.Pages
             });
         }
 
-        private async Task DeleteMiLMMTModelAsync(MiLMMTModelProfile profile)
+        private async Task DeleteMiLMMTModelAsync(LocalModelProfile profile)
         {
             if (!File.Exists(profile.FilePath))
             {
@@ -421,10 +415,15 @@ namespace IronworksTranslator.Views.Pages
                 : System.Windows.MessageBox.Show(owner, message, caption, buttons, image);
         }
 
-        private void SelectMiLMMTModel(MiLMMTModelProfile profile)
+        private void SelectMiLMMTModel(LocalModelProfile profile)
         {
-            SelectMiLMMTProfile(profile, File.Exists(profile.FilePath));
-            if (ViewModel.TranslatorEngine == Models.Enums.TranslatorEngine.MiLMMT)
+            if (profile.AnyderTier is not { } tier)
+            {
+                return;
+            }
+
+            SelectAnyderTier(tier, File.Exists(profile.FilePath));
+            if (ViewModel.TranslatorEngine == Models.Enums.TranslatorEngine.Anyder)
             {
                 EnsureLocalTranslatorModelReady(ViewModel.TranslatorEngine, cbTranslator);
             }
@@ -445,7 +444,7 @@ namespace IronworksTranslator.Views.Pages
             }
 
             if (allowTemporaryFallback
-                && selectedItem == Models.Enums.TranslatorEngine.MiLMMT
+                && selectedItem == Models.Enums.TranslatorEngine.Anyder
                 && HasTemporaryMiLMMTFallback())
             {
                 UpdateMiLMMTProfileSummary();
@@ -464,7 +463,7 @@ namespace IronworksTranslator.Views.Pages
                 return;
             }
 
-            var window = selectedItem is Models.Enums.TranslatorEngine.MiLMMT or Models.Enums.TranslatorEngine.Anyder
+            var window = selectedItem == Models.Enums.TranslatorEngine.Anyder
                 ? new InitializationWindow(selectedItem, ViewModel.SelectedLocalModelProfile)
                 : new InitializationWindow(selectedItem);
             window.ShowDialog();
@@ -478,7 +477,7 @@ namespace IronworksTranslator.Views.Pages
 
             UpdateMiLMMTProfileSummary();
             RememberCurrentMiLMMTProfileIfAvailable();
-            if (selectedItem == Models.Enums.TranslatorEngine.MiLMMT)
+            if (selectedItem == Models.Enums.TranslatorEngine.Anyder)
             {
                 _ = OfferLegacyMiLMMTCleanupAsync();
             }
@@ -516,14 +515,14 @@ namespace IronworksTranslator.Views.Pages
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Failed while offering legacy MiLMMT model cleanup.");
+                Log.Warning(ex, "Failed while offering legacy local model cleanup.");
             }
         }
 
         private bool HasTemporaryMiLMMTFallback()
         {
-            return MiLMMTModelProfiles.FindTemporaryFallbackProfile(
-                ViewModel.SelectedMiLMMTProfile,
+            return AnyderModelProfiles.FindTemporaryFallbackProfile(
+                ViewModel.SelectedLocalModelProfile,
                 profile => File.Exists(profile.FilePath)) != null;
         }
 
@@ -531,15 +530,15 @@ namespace IronworksTranslator.Views.Pages
             Models.Enums.TranslatorEngine selectedItem,
             ComboBox comboBox)
         {
-            if (selectedItem == Models.Enums.TranslatorEngine.MiLMMT
-                && TrySelectAvailableMiLMMTProfile())
+            if (selectedItem == Models.Enums.TranslatorEngine.Anyder
+                && TrySelectAvailableAnyderProfile())
             {
                 UpdateTranslatorTooltip(selectedItem);
                 return;
             }
 
-            if (selectedItem == Models.Enums.TranslatorEngine.MiLMMT
-                && _lastAcceptedTranslatorEngine == Models.Enums.TranslatorEngine.MiLMMT
+            if (selectedItem == Models.Enums.TranslatorEngine.Anyder
+                && _lastAcceptedTranslatorEngine == Models.Enums.TranslatorEngine.Anyder
                 && HasTemporaryMiLMMTFallback())
             {
                 UpdateTranslatorTooltip(selectedItem);
@@ -554,7 +553,7 @@ namespace IronworksTranslator.Views.Pages
                 return;
             }
 
-            if (selectedItem == Models.Enums.TranslatorEngine.MiLMMT
+            if (selectedItem == Models.Enums.TranslatorEngine.Anyder
                 && HasTemporaryMiLMMTFallback())
             {
                 UpdateTranslatorTooltip(selectedItem);
@@ -599,57 +598,36 @@ namespace IronworksTranslator.Views.Pages
 
         private static bool RequiresLocalTranslatorModel(Models.Enums.TranslatorEngine selectedItem)
         {
-            return selectedItem is Models.Enums.TranslatorEngine.MiLMMT or Models.Enums.TranslatorEngine.Anyder;
+            return selectedItem == Models.Enums.TranslatorEngine.Anyder;
         }
 
         private bool LocalTranslatorModelExists(Models.Enums.TranslatorEngine selectedItem)
         {
             return selectedItem switch
             {
-                Models.Enums.TranslatorEngine.MiLMMT => File.Exists(ViewModel.SelectedMiLMMTProfile.FilePath),
-                Models.Enums.TranslatorEngine.Anyder => File.Exists(AnyderModelProfiles.Default.FilePath),
+                Models.Enums.TranslatorEngine.Anyder => File.Exists(ViewModel.SelectedLocalModelProfile.FilePath),
                 _ => true,
             };
         }
 
         private void UpdateTranslatorTooltip(Models.Enums.TranslatorEngine selectedItem)
         {
-            if (txtPapagoTooltip == null || txtMiLMMTTooltip == null)
+            if (txtPapagoTooltip == null || txtAnyderTooltip == null)
             {
                 return;
             }
 
-            var isMiLMMT = selectedItem == Models.Enums.TranslatorEngine.MiLMMT;
             var isAnyder = selectedItem == Models.Enums.TranslatorEngine.Anyder;
-            var isLocalModel = isMiLMMT || isAnyder;
 
             txtPapagoTooltip.Visibility = selectedItem == Models.Enums.TranslatorEngine.Papago
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            txtMiLMMTTooltip.Visibility = isMiLMMT
+            txtAnyderTooltip.Visibility = isAnyder
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            if (txtAnyderTooltip != null)
-            {
-                txtAnyderTooltip.Visibility = isAnyder
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
-            }
-            panelMiLMMTOptions.Visibility = isLocalModel
+            panelMiLMMTOptions.Visibility = isAnyder
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            if (panelMiLMMTModelSelector != null)
-            {
-                panelMiLMMTModelSelector.Visibility = isMiLMMT ? Visibility.Visible : Visibility.Collapsed;
-            }
-            if (panelMiLMMTQuantSelector != null)
-            {
-                panelMiLMMTQuantSelector.Visibility = isMiLMMT ? Visibility.Visible : Visibility.Collapsed;
-            }
-            if (panelMiLMMTStorageSection != null)
-            {
-                panelMiLMMTStorageSection.Visibility = isMiLMMT ? Visibility.Visible : Visibility.Collapsed;
-            }
             UpdateMiLMMTProfileSummary();
         }
 
@@ -672,95 +650,61 @@ namespace IronworksTranslator.Views.Pages
 
         private void InitializeLastAvailableMiLMMTProfile()
         {
-            _lastAvailableMiLMMTModelSize = ViewModel.MiLMMTModelSize;
-            _lastAvailableMiLMMTQuantization = ViewModel.MiLMMTQuantization;
+            _lastAvailableAnyderModelTier = ViewModel.AnyderModelTier;
 
-            if (File.Exists(ViewModel.SelectedMiLMMTProfile.FilePath))
+            if (File.Exists(ViewModel.SelectedLocalModelProfile.FilePath))
             {
                 return;
             }
 
-            var downloadedProfile = MiLMMTModelProfiles.All
+            var downloadedProfile = AnyderModelProfiles.All
                 .FirstOrDefault(profile => File.Exists(profile.FilePath));
-            if (downloadedProfile != null)
+            if (downloadedProfile?.AnyderTier is { } tier)
             {
-                _lastAvailableMiLMMTModelSize = downloadedProfile.Size;
-                _lastAvailableMiLMMTQuantization = downloadedProfile.Quantization;
+                _lastAvailableAnyderModelTier = tier;
             }
         }
 
         private void RememberCurrentMiLMMTProfileIfAvailable()
         {
-            if (!File.Exists(ViewModel.SelectedMiLMMTProfile.FilePath))
+            if (!File.Exists(ViewModel.SelectedLocalModelProfile.FilePath))
             {
                 return;
             }
 
-            _lastAvailableMiLMMTModelSize = ViewModel.MiLMMTModelSize;
-            _lastAvailableMiLMMTQuantization = ViewModel.MiLMMTQuantization;
+            _lastAvailableAnyderModelTier = ViewModel.AnyderModelTier;
         }
 
-        private bool TrySelectAvailableMiLMMTProfile()
+        private bool TrySelectAvailableAnyderProfile()
         {
-            if (TrySelectDownloadedMiLMMTProfileForSelectedSize())
-            {
-                return true;
-            }
-
-            var lastProfile = MiLMMTModelProfiles.Get(
-                _lastAvailableMiLMMTModelSize,
-                _lastAvailableMiLMMTQuantization);
+            var lastProfile = AnyderModelProfiles.Get(_lastAvailableAnyderModelTier);
             if (File.Exists(lastProfile.FilePath))
             {
-                SelectMiLMMTProfile(lastProfile);
+                SelectAnyderTier(_lastAvailableAnyderModelTier);
                 return true;
             }
 
-            var downloadedProfile = MiLMMTModelProfiles.All
+            var downloadedProfile = AnyderModelProfiles.All
                 .FirstOrDefault(profile => File.Exists(profile.FilePath));
-            if (downloadedProfile == null)
+            if (downloadedProfile?.AnyderTier is not { } tier)
             {
                 return false;
             }
 
-            SelectMiLMMTProfile(downloadedProfile);
+            SelectAnyderTier(tier);
             return true;
         }
 
-        private bool TrySelectDownloadedMiLMMTProfileForSelectedSize()
-        {
-            var downloadedProfile = MiLMMTModelProfiles.FindPreferredAvailableProfile(
-                ViewModel.MiLMMTModelSize,
-                ViewModel.MiLMMTQuantization,
-                profile => File.Exists(profile.FilePath));
-            if (downloadedProfile == null)
-            {
-                return false;
-            }
-
-            if (downloadedProfile.Size == ViewModel.MiLMMTModelSize
-                && downloadedProfile.Quantization == ViewModel.MiLMMTQuantization)
-            {
-                return true;
-            }
-
-            SelectMiLMMTProfile(downloadedProfile);
-            return true;
-        }
-
-        private void SelectMiLMMTProfile(MiLMMTModelProfile profile, bool rememberIfAvailable = true)
+        private void SelectAnyderTier(AnyderModelTier tier, bool rememberIfAvailable = true)
         {
             _isChangingTranslatorSelection = true;
             try
             {
-                ViewModel.MiLMMTModelSize = profile.Size;
-                ViewModel.MiLMMTModelSizeIndex = MiLMMTModelProfiles.GetSelectableModelSizeIndex(profile.Size);
-                ViewModel.MiLMMTQuantization = profile.Quantization;
-                ViewModel.MiLMMTQuantizationIndex = MiLMMTModelProfiles.GetSelectableQuantizationIndex(profile.Quantization);
+                ViewModel.AnyderModelTier = tier;
+                ViewModel.AnyderModelTierIndex = AnyderModelProfiles.GetSelectableTierIndex(tier);
                 if (rememberIfAvailable)
                 {
-                    _lastAvailableMiLMMTModelSize = profile.Size;
-                    _lastAvailableMiLMMTQuantization = profile.Quantization;
+                    _lastAvailableAnyderModelTier = tier;
                 }
                 ViewModel.RefreshMiLMMTProfileSummary();
             }

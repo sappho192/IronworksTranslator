@@ -61,8 +61,7 @@ namespace IronworksTranslator.ViewModels.Dialogs
 
         public string EngineDisplayLabel => Engine switch
         {
-            TranslatorEngine.MiLMMT when !string.IsNullOrWhiteSpace(ModelId) => $"MiLMMT ({ModelId})",
-            TranslatorEngine.MiLMMT => "MiLMMT",
+            TranslatorEngine.Anyder when !string.IsNullOrWhiteSpace(ModelId) => $"Anyder ({ModelId})",
             TranslatorEngine.Anyder => "Anyder",
             TranslatorEngine.Papago => "Papago",
             TranslatorEngine.DeepL_API => "DeepL (API)",

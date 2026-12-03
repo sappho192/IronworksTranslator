@@ -1,6 +1,7 @@
 ﻿using CommunityToolkit.Mvvm.Messaging;
 using CommunityToolkit.Mvvm.Messaging.Messages;
 using IronworksTranslator.Models.Enums;
+using IronworksTranslator.Models.Translator;
 using Serilog;
 using YamlDotNet.Serialization;
 using IronworksTranslator.Utils;
@@ -16,8 +17,7 @@ namespace IronworksTranslator.Models.Settings
         {
             Messenger.Register<PropertyChangedMessage<ClientLanguage>>(this, OnClientLanguageMessage);
             Messenger.Register<PropertyChangedMessage<TranslatorEngine>>(this, OnTranslatorEngineMessage);
-            Messenger.Register<PropertyChangedMessage<MiLMMTModelSize>>(this, OnMiLMMTModelSizeMessage);
-            Messenger.Register<PropertyChangedMessage<MiLMMTQuantization>>(this, OnMiLMMTQuantizationMessage);
+            Messenger.Register<PropertyChangedMessage<AnyderModelTier>>(this, OnAnyderModelTierMessage);
             Messenger.Register<PropertyChangedMessage<LocalModelDevicePriority>>(this, OnLocalModelDevicePriorityMessage);
             Messenger.Register<PropertyChangedMessage<DialogueTranslationMethod>>(this, OnDialogueTranslationMethodMessage);
             Messenger.Register<PropertyChangedMessage<bool>>(this, OnBoolMessage);
@@ -67,12 +67,15 @@ namespace IronworksTranslator.Models.Settings
         private TranslatorEngine _translatorEngine;
 
         [ObservableProperty]
-        [property: YamlMember(Alias = "milmmt_model_size")]
-        private MiLMMTModelSize _miLMMTModelSize;
+        [property: YamlMember(Alias = "anyder_model_tier")]
+        private AnyderModelTier _anyderModelTier = AnyderModelProfiles.DefaultTier;
 
-        [ObservableProperty]
-        [property: YamlMember(Alias = "milmmt_quantization")]
-        private MiLMMTQuantization _miLMMTQuantization;
+        // Read-only migration hook for v6 and earlier settings files; omitted when null in v7+.
+        [YamlMember(Alias = "milmmt_model_size", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+        public MiLMMTModelSize? LegacyMiLMMTModelSize { get; set; }
+
+        [YamlIgnore]
+        internal bool HasExplicitAnyderModelTier { get; set; }
 
         [ObservableProperty]
         [property: YamlMember(Alias = "local_model_device_priority")]
@@ -127,33 +130,18 @@ namespace IronworksTranslator.Models.Settings
         }
 
         [SaveSettingsOnChange]
-        partial void OnMiLMMTModelSizeChanged(MiLMMTModelSize value)
+        partial void OnAnyderModelTierChanged(AnyderModelTier value)
         {
-            Log.Information("MiLMMTModelSize changed to {Value}", value);
+            HasExplicitAnyderModelTier = true;
+            Log.Information("AnyderModelTier changed to {Value}", value);
         }
 
-        private void OnMiLMMTModelSizeMessage(object s, PropertyChangedMessage<MiLMMTModelSize> m)
+        private void OnAnyderModelTierMessage(object s, PropertyChangedMessage<AnyderModelTier> m)
         {
             switch (m.PropertyName)
             {
-                case nameof(SettingsViewModel.MiLMMTModelSize):
-                    MiLMMTModelSize = m.NewValue;
-                    break;
-            }
-        }
-
-        [SaveSettingsOnChange]
-        partial void OnMiLMMTQuantizationChanged(MiLMMTQuantization value)
-        {
-            Log.Information("MiLMMTQuantization changed to {Value}", value);
-        }
-
-        private void OnMiLMMTQuantizationMessage(object s, PropertyChangedMessage<MiLMMTQuantization> m)
-        {
-            switch (m.PropertyName)
-            {
-                case nameof(SettingsViewModel.MiLMMTQuantization):
-                    MiLMMTQuantization = m.NewValue;
+                case nameof(SettingsViewModel.AnyderModelTier):
+                    AnyderModelTier = m.NewValue;
                     break;
             }
         }

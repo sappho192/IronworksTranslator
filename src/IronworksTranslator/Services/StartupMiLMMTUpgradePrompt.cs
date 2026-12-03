@@ -1,7 +1,6 @@
 using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Translator;
 using Serilog;
-using System.IO;
 
 namespace IronworksTranslator.Services
 {
@@ -14,13 +13,13 @@ namespace IronworksTranslator.Services
 
     internal sealed record StartupMiLMMTUpgradePlan(
         StartupMiLMMTUpgradeAction Action,
-        MiLMMTModelProfile? TargetProfile,
-        IReadOnlyList<MiLMMTModelProfile> LegacyFallbackProfiles)
+        LocalModelProfile? TargetProfile,
+        IReadOnlyList<LocalModelProfile> LegacyFallbackProfiles)
     {
         public static StartupMiLMMTUpgradePlan None { get; } = new(
             StartupMiLMMTUpgradeAction.None,
             null,
-            Array.Empty<MiLMMTModelProfile>());
+            Array.Empty<LocalModelProfile>());
     }
 
     internal sealed class StartupMiLMMTUpgradePrompt
@@ -29,46 +28,43 @@ namespace IronworksTranslator.Services
 
         internal static StartupMiLMMTUpgradePlan Evaluate(
             TranslatorEngine activeEngine,
-            MiLMMTModelProfile targetProfile,
-            Func<MiLMMTModelProfile, bool> isAvailable)
+            LocalModelProfile targetProfile,
+            Func<LocalModelProfile, bool> isAvailable)
         {
             ArgumentNullException.ThrowIfNull(targetProfile);
             ArgumentNullException.ThrowIfNull(isAvailable);
 
-            if (activeEngine is not (TranslatorEngine.MiLMMT or TranslatorEngine.Anyder) || isAvailable(targetProfile))
+            if (activeEngine != TranslatorEngine.Anyder || isAvailable(targetProfile))
             {
                 return StartupMiLMMTUpgradePlan.None;
             }
 
-            if (activeEngine == TranslatorEngine.MiLMMT)
+            var legacyFallbacks = AnyderModelProfiles.GetDownloadedFallbackProfiles(isAvailable);
+            if (legacyFallbacks.Count > 0)
             {
-                var legacyFallbacks = MiLMMTModelProfiles.GetDownloadedFallbackProfiles(isAvailable);
-                if (legacyFallbacks.Count > 0)
-                {
-                    return new StartupMiLMMTUpgradePlan(
-                        StartupMiLMMTUpgradeAction.UpgradeFromLegacyFallback,
-                        targetProfile,
-                        legacyFallbacks);
-                }
+                return new StartupMiLMMTUpgradePlan(
+                    StartupMiLMMTUpgradeAction.UpgradeFromLegacyFallback,
+                    targetProfile,
+                    legacyFallbacks);
             }
 
             return new StartupMiLMMTUpgradePlan(
                 StartupMiLMMTUpgradeAction.DownloadMissingModel,
                 targetProfile,
-                Array.Empty<MiLMMTModelProfile>());
+                Array.Empty<LocalModelProfile>());
         }
 
         internal async Task RunIfNeededAsync(
             TranslatorEngine activeEngine,
-            MiLMMTModelProfile targetProfile,
-            Func<MiLMMTModelProfile, bool> isAvailable,
-            Func<MiLMMTModelProfile, IReadOnlyList<MiLMMTModelProfile>, Task<bool>> confirmUpgradeFromLegacy,
-            Func<MiLMMTModelProfile, Task<bool>> confirmMissingModelDownload,
-            Func<MiLMMTModelProfile, bool> downloadModel,
-            Func<IReadOnlyList<MiLMMTModelProfile>, long, Task<bool>> confirmLegacyCleanup,
-            Func<IReadOnlyList<MiLMMTModelProfile>, Task> deleteLegacyProfiles,
+            LocalModelProfile targetProfile,
+            Func<LocalModelProfile, bool> isAvailable,
+            Func<LocalModelProfile, IReadOnlyList<LocalModelProfile>, Task<bool>> confirmUpgradeFromLegacy,
+            Func<LocalModelProfile, Task<bool>> confirmMissingModelDownload,
+            Func<LocalModelProfile, bool> downloadModel,
+            Func<IReadOnlyList<LocalModelProfile>, long, Task<bool>> confirmLegacyCleanup,
+            Func<IReadOnlyList<LocalModelProfile>, Task> deleteLegacyProfiles,
             Action fallbackToPapago,
-            Func<MiLMMTModelProfile, long>? getInstalledBytes = null)
+            Func<LocalModelProfile, long>? getInstalledBytes = null)
         {
             if (Interlocked.Exchange(ref _isShowing, 1) != 0)
             {
@@ -116,7 +112,7 @@ namespace IronworksTranslator.Services
                     if (!shouldDownload || !downloadModel(plan.TargetProfile))
                     {
                         Log.Information(
-                            "MiLMMT model {TargetModel} is unavailable after startup prompt; falling back to Papago.",
+                            "Local model {TargetModel} is unavailable after startup prompt; falling back to Papago.",
                             plan.TargetProfile.DisplayName);
                         fallbackToPapago();
                     }
@@ -124,7 +120,7 @@ namespace IronworksTranslator.Services
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Failed to run startup MiLMMT model upgrade prompt.");
+                Log.Warning(ex, "Failed to run startup local model upgrade prompt.");
             }
             finally
             {
@@ -133,12 +129,12 @@ namespace IronworksTranslator.Services
         }
 
         internal static async Task PromptLegacyCleanupIfNeededAsync(
-            Func<MiLMMTModelProfile, bool> isAvailable,
-            Func<IReadOnlyList<MiLMMTModelProfile>, long, Task<bool>> confirmLegacyCleanup,
-            Func<IReadOnlyList<MiLMMTModelProfile>, Task> deleteLegacyProfiles,
-            Func<MiLMMTModelProfile, long>? getInstalledBytes = null)
+            Func<LocalModelProfile, bool> isAvailable,
+            Func<IReadOnlyList<LocalModelProfile>, long, Task<bool>> confirmLegacyCleanup,
+            Func<IReadOnlyList<LocalModelProfile>, Task> deleteLegacyProfiles,
+            Func<LocalModelProfile, long>? getInstalledBytes = null)
         {
-            var remainingLegacy = MiLMMTModelProfiles.GetDownloadedFallbackProfiles(isAvailable);
+            var remainingLegacy = AnyderModelProfiles.GetDownloadedFallbackProfiles(isAvailable);
             if (remainingLegacy.Count == 0)
             {
                 return;
@@ -153,13 +149,13 @@ namespace IronworksTranslator.Services
         }
 
         internal static Task DeleteModelFileAsync(
-            MiLMMTModelProfile profile,
+            LocalModelProfile profile,
             Func<string, Task> unloadIfLoadedAsync)
         {
             return MiLMMTModelStorageService.DeleteModelFileAsync(profile, unloadIfLoadedAsync);
         }
 
-        internal static long GetInstalledFileBytes(MiLMMTModelProfile profile)
+        internal static long GetInstalledFileBytes(LocalModelProfile profile)
         {
             return MiLMMTModelStorageService.GetInstalledFileBytes(profile);
         }

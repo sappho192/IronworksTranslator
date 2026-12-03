@@ -209,9 +209,7 @@ namespace IronworksTranslator.ViewModels.Pages
                 return;
             }
 
-            var targetProfile = translatorSettings.TranslatorEngine == TranslatorEngine.Anyder
-                ? AnyderModelProfiles.Default
-                : MiLMMTModelProfiles.GetCurrent();
+            var targetProfile = AnyderModelProfiles.GetCurrent();
             await _startupMiLMMTUpgradePrompt.RunIfNeededAsync(
                 translatorSettings.TranslatorEngine,
                 targetProfile,
@@ -225,8 +223,8 @@ namespace IronworksTranslator.ViewModels.Pages
         }
 
         private static async Task<bool> ConfirmMiLMMTUpgradeFromLegacyAsync(
-            MiLMMTModelProfile targetProfile,
-            IReadOnlyList<MiLMMTModelProfile> legacyProfiles)
+            LocalModelProfile targetProfile,
+            IReadOnlyList<LocalModelProfile> legacyProfiles)
         {
             var message = string.Format(
                 Localizer.GetString("milmmt.upgrade.description"),
@@ -250,7 +248,7 @@ namespace IronworksTranslator.ViewModels.Pages
             return result == Wpf.Ui.Controls.MessageBoxResult.Primary;
         }
 
-        private static async Task<bool> ConfirmMissingMiLMMTDownloadAsync(MiLMMTModelProfile targetProfile)
+        private static async Task<bool> ConfirmMissingMiLMMTDownloadAsync(LocalModelProfile targetProfile)
         {
             var message = string.Format(
                 Localizer.GetString("milmmt.missing.description"),
@@ -274,7 +272,7 @@ namespace IronworksTranslator.ViewModels.Pages
             return result == Wpf.Ui.Controls.MessageBoxResult.Primary;
         }
 
-        private static bool DownloadMiLMMTModelForStartup(TranslatorEngine engine, MiLMMTModelProfile targetProfile)
+        private static bool DownloadMiLMMTModelForStartup(TranslatorEngine engine, LocalModelProfile targetProfile)
         {
             var window = new InitializationWindow(engine, targetProfile);
             window.ShowDialog();
@@ -284,7 +282,7 @@ namespace IronworksTranslator.ViewModels.Pages
         }
 
         private static async Task<bool> ConfirmLegacyMiLMMTCleanupAsync(
-            IReadOnlyList<MiLMMTModelProfile> legacyProfiles,
+            IReadOnlyList<LocalModelProfile> legacyProfiles,
             long totalBytes)
         {
             var message = string.Format(
@@ -309,7 +307,7 @@ namespace IronworksTranslator.ViewModels.Pages
             return result == Wpf.Ui.Controls.MessageBoxResult.Primary;
         }
 
-        private static async Task DeleteLegacyMiLMMTModelsAsync(IReadOnlyList<MiLMMTModelProfile> legacyProfiles)
+        private static async Task DeleteLegacyMiLMMTModelsAsync(IReadOnlyList<LocalModelProfile> legacyProfiles)
         {
             var translator = App.GetService<MiLMMTTranslator>();
             await MiLMMTModelStorageService.DeleteModelFilesBestEffortAsync(

@@ -18,6 +18,7 @@ public class ConverterAndEnumTests
         AssertEnumConverterRoundTrip<ClientLanguage>(converter);
         AssertEnumConverterRoundTrip<DialogueTranslationMethod>(converter);
         AssertEnumConverterRoundTrip<TranslatorEngine>(converter);
+        AssertEnumConverterRoundTrip<AnyderModelTier>(converter);
         AssertEnumConverterRoundTrip<LocalModelDevicePriority>(converter);
         AssertEnumConverterRoundTrip<MiLMMTModelSize>(converter);
         AssertEnumConverterRoundTrip<MiLMMTQuantization>(converter);

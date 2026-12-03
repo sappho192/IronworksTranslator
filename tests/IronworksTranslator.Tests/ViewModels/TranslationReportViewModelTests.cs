@@ -61,8 +61,8 @@ public class TranslationReportViewModelTests
         Assert.False(vmNoDeepL.LoadDeepLDraftCommand.CanExecute(null));
         Assert.Equal("chat.report.draft.deepl_unavailable", vmNoDeepL.DeepLDraftToolTip);
 
-        var miLmmtText = CreateChatText(TranslatorEngine.MiLMMT);
-        var vmWithDeepL = CreateViewModel(miLmmtText, isDeepLAvailable: true);
+        var anyderText = CreateChatText(TranslatorEngine.Anyder);
+        var vmWithDeepL = CreateViewModel(anyderText, isDeepLAvailable: true);
 
         Assert.True(vmWithDeepL.LoadPapagoDraftCommand.CanExecute(null));
         Assert.True(vmWithDeepL.LoadDeepLDraftCommand.CanExecute(null));
@@ -82,8 +82,8 @@ public class TranslationReportViewModelTests
         Assert.Equal(BiggsReportRequest.CurrentSchemaVersion, chatPayload.SchemaVersion);
         Assert.Equal("chat", chatPayload.TranslationKind);
         Assert.Null(chatPayload.NpcSpeaker);
-        Assert.Equal("MiLMMT", chatPayload.Engine);
-        Assert.Equal("MiLMMT-46-1B-v1.0.Q4_K_M.gguf", chatPayload.ModelId);
+        Assert.Equal("Anyder", chatPayload.Engine);
+        Assert.Equal("anyder-e2b-v0.1.Q5_K_M.gguf", chatPayload.ModelId);
         Assert.Equal("abc123", chatPayload.ModelSha256);
 
         var dialogueText = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)
@@ -127,15 +127,15 @@ public class TranslationReportViewModelTests
         Assert.False(vm.IsLoadingDraft);
     }
 
-    private static TranslationText CreateChatText(TranslatorEngine engine = TranslatorEngine.MiLMMT)
+    private static TranslationText CreateChatText(TranslatorEngine engine = TranslatorEngine.Anyder)
     {
         return new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)
         {
             TranslatedText = "새벽의 혈맹 모두",
             Author = "PlayerOne",
             Engine = engine,
-            ModelId = engine == TranslatorEngine.MiLMMT ? "MiLMMT-46-1B-v1.0.Q4_K_M.gguf" : null,
-            ModelSha256 = engine == TranslatorEngine.MiLMMT ? "abc123" : null,
+            ModelId = engine == TranslatorEngine.Anyder ? "anyder-e2b-v0.1.Q5_K_M.gguf" : null,
+            ModelSha256 = engine == TranslatorEngine.Anyder ? "abc123" : null,
             TranslationKind = MiLMMTTranslationKind.Chat,
         };
     }
@@ -143,23 +143,24 @@ public class TranslationReportViewModelTests
     [Fact]
     public void BuildRequest_PreservesAnyderEngineAndModelMetadata()
     {
+        var anyderProfile = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E4B);
         var anyderText = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)
         {
             TranslatedText = "새벽의 혈맹 모두",
             Author = "PlayerOne",
             Engine = TranslatorEngine.Anyder,
-            ModelId = AnyderModelProfiles.Default.FileName,
-            ModelSha256 = AnyderModelProfiles.Default.Sha256,
+            ModelId = anyderProfile.FileName,
+            ModelSha256 = anyderProfile.Sha256,
             TranslationKind = MiLMMTTranslationKind.Chat,
         };
 
         var vm = CreateViewModel(anyderText);
         var payload = vm.BuildRequest("1.2.3");
 
-        Assert.Equal("Anyder", vm.EngineDisplayLabel);
+        Assert.Equal($"Anyder ({anyderProfile.FileName})", vm.EngineDisplayLabel);
         Assert.Equal("Anyder", payload.Engine);
-        Assert.Equal(AnyderModelProfiles.Default.FileName, payload.ModelId);
-        Assert.Equal(AnyderModelProfiles.Default.Sha256, payload.ModelSha256);
+        Assert.Equal(anyderProfile.FileName, payload.ModelId);
+        Assert.Equal(anyderProfile.Sha256, payload.ModelSha256);
     }
 
     [Fact]

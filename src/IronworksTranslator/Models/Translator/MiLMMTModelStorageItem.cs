@@ -13,11 +13,12 @@ namespace IronworksTranslator.Models.Translator
     }
 
     public sealed record MiLMMTModelStorageItem(
-        MiLMMTModelProfile Profile,
+        LocalModelProfile Profile,
         string InstalledSize,
         string Status,
         bool IsSelected,
         string CompatibilityHint,
+        LocalModelDevicePriority DevicePriority = LocalModelDevicePriority.Cuda,
         bool IsDownloaded = false)
     {
         public string DisplayName => Profile.DisplayName;
@@ -29,7 +30,7 @@ namespace IronworksTranslator.Models.Translator
             FormatBytes((ulong)Profile.FileSize));
         public string EstimatedMemoryLine => string.Format(
             Localizer.GetString("settings.translator.engine.milmmt.storage.estimated_memory"),
-            Profile.EstimatedMemoryGb);
+            Profile.GetEstimatedMemoryGb(DevicePriority));
         public string InstalledSizeLine => string.Format(
             Localizer.GetString("settings.translator.engine.milmmt.storage.installed_size"),
             InstalledSize);
@@ -38,8 +39,8 @@ namespace IronworksTranslator.Models.Translator
             : Status;
 
         public static MiLMMTModelStorageItem FromProfile(
-            MiLMMTModelProfile profile,
-            MiLMMTModelProfile? selectedProfile = null,
+            LocalModelProfile profile,
+            LocalModelProfile? selectedProfile = null,
             SystemResourceSnapshot? resourceSnapshot = null,
             LocalModelDevicePriority devicePriority = LocalModelDevicePriority.Cuda)
         {
@@ -59,6 +60,7 @@ namespace IronworksTranslator.Models.Translator
                     : Localizer.GetString("settings.translator.engine.milmmt.status.downloaded"),
                 isSelected,
                 compatibilityHint,
+                DevicePriority: devicePriority,
                 IsDownloaded: fileInfo != null);
         }
 
@@ -68,7 +70,7 @@ namespace IronworksTranslator.Models.Translator
         }
 
         private static string GetCompatibilityHint(
-            MiLMMTModelProfile profile,
+            LocalModelProfile profile,
             SystemResourceSnapshot? resourceSnapshot,
             LocalModelDevicePriority devicePriority)
         {
@@ -104,7 +106,7 @@ namespace IronworksTranslator.Models.Translator
         }
 
         internal static MiLMMTResourceCompatibility GetCompatibility(
-            MiLMMTModelProfile profile,
+            LocalModelProfile profile,
             SystemResourceSnapshot? resourceSnapshot,
             LocalModelDevicePriority devicePriority)
         {
@@ -116,7 +118,7 @@ namespace IronworksTranslator.Models.Translator
                 return MiLMMTResourceCompatibility.Unknown;
             }
 
-            var requiredBytes = (ulong)(profile.EstimatedMemoryGb * 1024d * 1024d * 1024d);
+            var requiredBytes = (ulong)(profile.GetEstimatedMemoryGb(devicePriority) * 1024d * 1024d * 1024d);
             var comfortableReserveBytes = 4UL * 1024UL * 1024UL * 1024UL;
             return availableBytes.Value >= requiredBytes + comfortableReserveBytes
                 ? MiLMMTResourceCompatibility.Comfortable
@@ -126,7 +128,7 @@ namespace IronworksTranslator.Models.Translator
         }
 
         internal static bool HasCompatibilityChanged(
-            IEnumerable<MiLMMTModelProfile> profiles,
+            IEnumerable<LocalModelProfile> profiles,
             SystemResourceSnapshot? previousSnapshot,
             SystemResourceSnapshot currentSnapshot,
             LocalModelDevicePriority devicePriority)

@@ -148,7 +148,7 @@ namespace IronworksTranslator.Utils.Translator
             MiLMMTTranslationKind requestKind,
             CancellationToken cancellationToken = default,
             string? speakerName = null,
-            MiLMMTModelProfile? modelProfileOverride = null)
+            LocalModelProfile? modelProfileOverride = null)
         {
             if (string.IsNullOrWhiteSpace(input) || sourceLanguage == targetLanguage)
             {
@@ -337,7 +337,7 @@ namespace IronworksTranslator.Utils.Translator
         public async Task<IReadOnlyList<string>> TranslateBatchAsync(
             IReadOnlyList<MiLMMTTranslationRequest> requests,
             CancellationToken cancellationToken = default,
-            MiLMMTModelProfile? modelProfileOverride = null)
+            LocalModelProfile? modelProfileOverride = null)
         {
             ArgumentNullException.ThrowIfNull(requests);
 
@@ -581,7 +581,7 @@ namespace IronworksTranslator.Utils.Translator
         }
 
         private bool EnsureInitialized(
-            MiLMMTModelProfile modelProfile,
+            LocalModelProfile modelProfile,
             MiLMMTInferenceProfile inferenceProfile)
         {
             var effectiveDevicePriority = ConfigureNativeLibrary(GetDevicePriority());
@@ -737,9 +737,9 @@ namespace IronworksTranslator.Utils.Translator
                 ?? LocalModelDevicePriority.Cuda;
         }
 
-        private static MiLMMTModelProfile? ResolveActiveModelProfile(
-            MiLMMTModelProfile? modelProfileOverride,
-            out MiLMMTModelProfile configuredProfile)
+        private static LocalModelProfile? ResolveActiveModelProfile(
+            LocalModelProfile? modelProfileOverride,
+            out LocalModelProfile configuredProfile)
         {
             if (modelProfileOverride != null)
             {
@@ -748,31 +748,34 @@ namespace IronworksTranslator.Utils.Translator
             }
 
 #if DEBUG
-            var overridePath = Environment.GetEnvironmentVariable("IRONWORKS_DEBUG_MILMMT_MODEL_PATH");
+            var overridePath = Environment.GetEnvironmentVariable("IRONWORKS_DEBUG_ANYDER_MODEL_PATH")
+                ?? Environment.GetEnvironmentVariable("IRONWORKS_DEBUG_MILMMT_MODEL_PATH");
             if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath))
             {
                 var fullPath = Path.GetFullPath(overridePath);
                 var fileInfo = new FileInfo(fullPath);
-                var debugProfile = new MiLMMTModelProfile(
-                    MiLMMTModelSize.Ironworks_4B,
-                    MiLMMTQuantization.Q5_K_M,
-                    "local/debug-override",
-                    Path.GetFileName(fullPath),
-                    fileInfo.Length,
-                    $"debug-override:{fullPath}:{fileInfo.Length}:{fileInfo.LastWriteTimeUtc.Ticks}",
-                    6.5,
-                    MiLMMTModelProfiles.All[0].SupportedLanguages,
-                    "settings.translator.engine.milmmt.note.4b.ffxiv.q5",
-                    DisplayNameOverride: $"Debug Override ({Path.GetFileName(fullPath)})",
-                    DirectoryNameOverride: Path.GetDirectoryName(fullPath),
+                var debugProfile = new LocalModelProfile(
+                    Id: "debug-override",
+                    DisplayName: $"Debug Override ({Path.GetFileName(fullPath)})",
+                    DirectoryName: Path.GetDirectoryName(fullPath)!,
+                    Repository: "local/debug-override",
+                    FileName: Path.GetFileName(fullPath),
+                    FileSize: fileInfo.Length,
+                    Sha256: $"debug-override:{fullPath}:{fileInfo.Length}:{fileInfo.LastWriteTimeUtc.Ticks}",
+                    EstimatedMemoryGb: 4.3,
+                    SupportedLanguages: AnyderModelProfiles.Default.SupportedLanguages,
+                    NoteKey: AnyderModelProfiles.Default.NoteKey,
+                    AnyderTier: null,
+                    FallbackFamily: LocalModelFallbackFamily.Medium_4B,
+                    AllowTemporaryFallback: false,
                     SupportsGlossaryPrompt: true,
                     SupportsStylePrompt: true);
                 configuredProfile = debugProfile;
                 return debugProfile;
             }
 #endif
-            configuredProfile = MiLMMTModelProfiles.GetCurrent();
-            return MiLMMTModelProfiles.ResolveEffectiveProfile(
+            configuredProfile = AnyderModelProfiles.GetCurrent();
+            return AnyderModelProfiles.ResolveEffectiveProfile(
                 configuredProfile,
                 profile => File.Exists(profile.FilePath));
         }
@@ -842,7 +845,7 @@ namespace IronworksTranslator.Utils.Translator
         }
 
         internal static bool ShouldApplyNpcStyle(
-            MiLMMTModelProfile modelProfile,
+            LocalModelProfile modelProfile,
             MiLMMTTranslationKind requestKind,
             TranslationLanguageCode sourceLanguage,
             TranslationLanguageCode targetLanguage)
@@ -856,7 +859,7 @@ namespace IronworksTranslator.Utils.Translator
         }
 
         internal static string? ResolveNpcStyleHint(
-            MiLMMTModelProfile modelProfile,
+            LocalModelProfile modelProfile,
             MiLMMTTranslationKind requestKind,
             TranslationLanguageCode sourceLanguage,
             TranslationLanguageCode targetLanguage,
@@ -876,7 +879,7 @@ namespace IronworksTranslator.Utils.Translator
         }
 
         internal static string BuildPromptForProfile(
-            MiLMMTModelProfile modelProfile,
+            LocalModelProfile modelProfile,
             TranslationLanguageCode sourceLanguage,
             TranslationLanguageCode targetLanguage,
             string text,

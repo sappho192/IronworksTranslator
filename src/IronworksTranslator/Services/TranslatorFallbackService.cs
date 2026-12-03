@@ -69,7 +69,7 @@ namespace IronworksTranslator.Services
                     translatorSettings.TranslatorEngine,
                     failureTracker.IsUnavailable,
                     validDeepLKeyCount,
-                    MiLMMTModelProfiles.GetCurrent(),
+                    AnyderModelProfiles.GetCurrent(),
                     HasExpectedFileSize);
                 if (decision.Kind == TranslatorFallbackActionKind.None)
                 {
@@ -140,7 +140,7 @@ namespace IronworksTranslator.Services
         /// <summary>
         /// Cheap pre-check used while choosing a model; the full hash check happens in <see cref="PrepareModelAndSwitch"/>.
         /// </summary>
-        private static bool HasExpectedFileSize(MiLMMTModelProfile profile)
+        private static bool HasExpectedFileSize(LocalModelProfile profile)
         {
             try
             {
@@ -149,19 +149,19 @@ namespace IronworksTranslator.Services
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Failed to inspect MiLMMT model file {Path}", profile.FilePath);
+                Log.Warning(ex, "Failed to inspect local model file {Path}", profile.FilePath);
                 return false;
             }
         }
 
-        private static bool PrepareModelAndSwitch(TranslatorEngine failedEngine, MiLMMTModelProfile profile)
+        private static bool PrepareModelAndSwitch(TranslatorEngine failedEngine, LocalModelProfile profile)
         {
-            var window = new InitializationWindow(TranslatorEngine.MiLMMT, profile, isAutomaticFallback: true);
+            var window = new InitializationWindow(TranslatorEngine.Anyder, profile, isAutomaticFallback: true);
             window.ShowDialog();
 
             if (!window.Succeeded || !File.Exists(profile.FilePath))
             {
-                Log.Error("Automatic fallback could not prepare MiLMMT model {Profile}", profile.FileName);
+                Log.Error("Automatic fallback could not prepare local model {Profile}", profile.FileName);
                 MessageBox.Show(
                     string.Format(
                         Localizer.GetString("translator.fallback.download.failed"),
@@ -172,13 +172,13 @@ namespace IronworksTranslator.Services
                 return false;
             }
 
-            return SwitchEngine(failedEngine, TranslatorEngine.MiLMMT, profile);
+            return SwitchEngine(failedEngine, TranslatorEngine.Anyder, profile);
         }
 
         private static bool SwitchEngine(
             TranslatorEngine failedEngine,
             TranslatorEngine targetEngine,
-            MiLMMTModelProfile? profile)
+            LocalModelProfile? profile)
         {
             if (IronworksSettings.Instance?.TranslatorSettings?.TranslatorEngine != failedEngine)
             {
@@ -199,10 +199,10 @@ namespace IronworksTranslator.Services
                 targetEngine,
                 profile?.FileName);
 
-            var message = targetEngine == TranslatorEngine.MiLMMT
+            var message = targetEngine == TranslatorEngine.Anyder
                 ? string.Format(
                     Localizer.GetString("translator.fallback.switched.local"),
-                    profile?.DisplayName ?? "MiLMMT")
+                    profile?.DisplayName ?? "Anyder")
                 : string.Format(
                     Localizer.GetString("translator.fallback.switched.cloud"),
                     GetEngineName(failedEngine),
@@ -221,7 +221,6 @@ namespace IronworksTranslator.Services
             {
                 TranslatorEngine.Papago => "Papago",
                 TranslatorEngine.DeepL_API => "DeepL (API)",
-                TranslatorEngine.MiLMMT => "MiLMMT",
                 TranslatorEngine.Anyder => "Anyder",
                 _ => engine.ToString(),
             };

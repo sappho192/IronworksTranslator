@@ -7,19 +7,17 @@ namespace IronworksTranslator.Tests.Utils;
 
 public class TranslatorFallbackPolicyTests
 {
-    private static readonly MiLMMTModelProfile Default1BQ8 =
-        MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0);
-    private static readonly MiLMMTModelProfile OneBQ4 =
-        MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q5_K_M);
-    private static readonly MiLMMTModelProfile FourBQ4 =
-        MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q5_K_M);
-    private static readonly MiLMMTModelProfile FourBQ8 =
-        MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_4B, MiLMMTQuantization.Q8_0);
+    private static readonly LocalModelProfile Anyder1B =
+        AnyderModelProfiles.Get(AnyderModelTier.Anyder_1B);
+    private static readonly LocalModelProfile AnyderE2B =
+        AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
+    private static readonly LocalModelProfile AnyderE4B =
+        AnyderModelProfiles.Get(AnyderModelTier.Anyder_E4B);
 
     private static Func<TranslatorEngine, bool> Unavailable(params TranslatorEngine[] engines) =>
         engine => engines.Contains(engine);
 
-    private static Func<MiLMMTModelProfile, bool> Downloaded(params MiLMMTModelProfile[] profiles) =>
+    private static Func<LocalModelProfile, bool> Downloaded(params LocalModelProfile[] profiles) =>
         profile => profiles.Contains(profile);
 
     [Fact]
@@ -56,19 +54,19 @@ public class TranslatorFallbackPolicyTests
     }
 
     [Fact]
-    public void Decide_PapagoDownWithoutDeepLKeysOrModel_DownloadsDefaultModel()
+    public void Decide_PapagoDownWithoutDeepLKeysOrModel_DownloadsLightweight1BModel()
     {
         var decision = TranslatorFallbackPolicy.Decide(
             TranslatorEngine.Papago,
             TranslatorEngine.Papago,
             Unavailable(TranslatorEngine.Papago),
             deeplApiKeyCount: 0,
-            Default1BQ8,
+            AnyderE2B,
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.DownloadLocalModel, decision.Kind);
-        Assert.Equal(TranslatorEngine.MiLMMT, decision.Engine);
-        Assert.Equal(Default1BQ8, decision.Profile);
+        Assert.Equal(TranslatorEngine.Anyder, decision.Engine);
+        Assert.Equal(Anyder1B, decision.Profile);
     }
 
     [Fact]
@@ -79,11 +77,12 @@ public class TranslatorFallbackPolicyTests
             TranslatorEngine.Papago,
             Unavailable(TranslatorEngine.Papago),
             deeplApiKeyCount: 0,
-            Default1BQ8,
-            Downloaded(Default1BQ8));
+            AnyderE2B,
+            Downloaded(AnyderE2B));
 
         Assert.Equal(TranslatorFallbackActionKind.UseLocalModel, decision.Kind);
-        Assert.Equal(Default1BQ8, decision.Profile);
+        Assert.Equal(TranslatorEngine.Anyder, decision.Engine);
+        Assert.Equal(AnyderE2B, decision.Profile);
     }
 
     [Fact]
@@ -94,7 +93,7 @@ public class TranslatorFallbackPolicyTests
             TranslatorEngine.Papago,
             Unavailable(TranslatorEngine.Papago),
             deeplApiKeyCount: 1,
-            Default1BQ8,
+            AnyderE2B,
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.SwitchCloudEngine, decision.Kind);
@@ -110,10 +109,12 @@ public class TranslatorFallbackPolicyTests
             TranslatorEngine.DeepL_API,
             Unavailable(TranslatorEngine.Papago, TranslatorEngine.DeepL_API),
             deeplApiKeyCount: 1,
-            Default1BQ8,
+            AnyderE2B,
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.DownloadLocalModel, decision.Kind);
+        Assert.Equal(TranslatorEngine.Anyder, decision.Engine);
+        Assert.Equal(Anyder1B, decision.Profile);
     }
 
     [Fact]
@@ -124,7 +125,7 @@ public class TranslatorFallbackPolicyTests
             TranslatorEngine.DeepL_API,
             Unavailable(TranslatorEngine.DeepL_API),
             deeplApiKeyCount: 1,
-            Default1BQ8,
+            AnyderE2B,
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.SwitchCloudEngine, decision.Kind);
@@ -132,10 +133,8 @@ public class TranslatorFallbackPolicyTests
     }
 
     [Theory]
-    [InlineData(TranslatorEngine.Papago, TranslatorEngine.MiLMMT)]
     [InlineData(TranslatorEngine.Papago, TranslatorEngine.Anyder)]
     [InlineData(TranslatorEngine.Papago, TranslatorEngine.DeepL_API)]
-    [InlineData(TranslatorEngine.MiLMMT, TranslatorEngine.MiLMMT)]
     [InlineData(TranslatorEngine.Anyder, TranslatorEngine.Anyder)]
     public void Decide_IgnoresFailuresOfInactiveOrLocalEngines(
         TranslatorEngine failedEngine,
@@ -146,7 +145,7 @@ public class TranslatorFallbackPolicyTests
             activeEngine,
             Unavailable(failedEngine),
             deeplApiKeyCount: 0,
-            Default1BQ8,
+            Anyder1B,
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.None, decision.Kind);
@@ -160,7 +159,7 @@ public class TranslatorFallbackPolicyTests
             TranslatorEngine.Papago,
             Unavailable(),
             deeplApiKeyCount: 0,
-            Default1BQ8,
+            Anyder1B,
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.None, decision.Kind);
@@ -174,45 +173,39 @@ public class TranslatorFallbackPolicyTests
             TranslatorEngine.Papago,
             Unavailable(TranslatorEngine.Papago),
             deeplApiKeyCount: 0,
-            FourBQ8,
+            AnyderE4B,
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.DownloadLocalModel, decision.Kind);
-        Assert.Equal(Default1BQ8, decision.Profile);
+        Assert.Equal(TranslatorEngine.Anyder, decision.Engine);
+        Assert.Equal(Anyder1B, decision.Profile);
     }
 
     [Fact]
-    public void Decide_Selected1BQuantizationIsKeptForDownload()
+    public void FindAvailableLocalProfile_PrefersCurrentThenSmallestOfficialAnyder()
     {
-        var profile = TranslatorFallbackPolicy.GetDownloadProfile(OneBQ4);
+        var currentAvailable = TranslatorFallbackPolicy.FindAvailableLocalProfile(
+            AnyderE4B,
+            Downloaded(Anyder1B, AnyderE4B));
+        var smallestOfficial = TranslatorFallbackPolicy.FindAvailableLocalProfile(
+            AnyderE4B,
+            Downloaded(Anyder1B, AnyderE2B));
 
-        Assert.Equal(OneBQ4, profile);
+        Assert.Equal(AnyderE4B, currentAvailable);
+        Assert.Equal(Anyder1B, smallestOfficial);
     }
 
     [Fact]
-    public void FindAvailableLocalProfile_PrefersSameSizeThenSmallestFile()
+    public void FindAvailableLocalProfile_FallsBackToRetiredV03TemporaryFallbackProfile()
     {
-        var sameSize = TranslatorFallbackPolicy.FindAvailableLocalProfile(
-            FourBQ8,
-            Downloaded(Default1BQ8, FourBQ4));
-        var smallest = TranslatorFallbackPolicy.FindAvailableLocalProfile(
-            FourBQ8,
-            Downloaded(Default1BQ8, OneBQ4));
-
-        Assert.Equal(FourBQ4, sameSize);
-        Assert.Equal(OneBQ4, smallest);
-    }
-
-    [Fact]
-    public void FindAvailableLocalProfile_FallsBackToRetiredTemporaryFallbackProfile()
-    {
-        var retiredFallback = MiLMMTModelProfiles.Retired.First(p => p.AllowTemporaryFallback);
+        var retiredV034B = RetiredLocalModelProfiles.All.Single(p =>
+            p.FileName == "ironworks-translator-4b-v0.3.Q5_K_M.gguf");
 
         var resolved = TranslatorFallbackPolicy.FindAvailableLocalProfile(
-            Default1BQ8,
-            Downloaded(retiredFallback));
+            AnyderE2B,
+            Downloaded(retiredV034B));
 
-        Assert.Equal(retiredFallback, resolved);
+        Assert.Equal(retiredV034B, resolved);
     }
 
     [Fact]

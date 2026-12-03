@@ -60,7 +60,7 @@ public class BiggsWorkerTests
         Assert.Equal(2, doc.RootElement.GetProperty("schema_version").GetInt32());
         Assert.Equal("chat", doc.RootElement.GetProperty("translation_kind").GetString());
         Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("npc_speaker").ValueKind);
-        Assert.Equal("MiLMMT", doc.RootElement.GetProperty("engine").GetString());
+        Assert.Equal("Anyder", doc.RootElement.GetProperty("engine").GetString());
         Assert.Equal("papago", doc.RootElement.GetProperty("draft_source").GetString());
         Assert.True(doc.RootElement.GetProperty("draft_edited").GetBoolean());
     }
@@ -264,8 +264,8 @@ public class BiggsWorkerTests
             sourceLanguage: TranslationLanguageCode.Japanese,
             targetLanguage: TranslationLanguageCode.Korean,
             sourceText: "暁の血盟の皆",
-            engine: TranslatorEngine.MiLMMT,
-            modelId: "MiLMMT-46-1B-v1.0.Q4_K_M.gguf",
+            engine: TranslatorEngine.Anyder,
+            modelId: "anyder-e2b-v0.1.Q5_K_M.gguf",
             modelSha256: "abc123",
             originalTranslation: "새벽의 혈맹 모두",
             suggestedTranslation: "새벽의 혈맹 동료들",

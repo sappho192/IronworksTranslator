@@ -7,7 +7,7 @@ namespace IronworksTranslator.Services
     internal static class MiLMMTModelStorageService
     {
         internal static async Task DeleteModelFileAsync(
-            MiLMMTModelProfile profile,
+            LocalModelProfile profile,
             Func<string, Task> unloadIfLoadedAsync)
         {
             ArgumentNullException.ThrowIfNull(profile);
@@ -30,7 +30,7 @@ namespace IronworksTranslator.Services
         }
 
         internal static async Task DeleteModelFilesBestEffortAsync(
-            IEnumerable<MiLMMTModelProfile> profiles,
+            IEnumerable<LocalModelProfile> profiles,
             Func<string, Task> unloadIfLoadedAsync)
         {
             foreach (var profile in profiles)
@@ -41,12 +41,12 @@ namespace IronworksTranslator.Services
                 }
                 catch (Exception ex)
                 {
-                    Log.Warning(ex, "Failed to delete MiLMMT model file {ModelPath}.", profile.FilePath);
+                    Log.Warning(ex, "Failed to delete local model file {ModelPath}.", profile.FilePath);
                 }
             }
         }
 
-        internal static long GetInstalledFileBytes(MiLMMTModelProfile profile)
+        internal static long GetInstalledFileBytes(LocalModelProfile profile)
         {
             try
             {
@@ -70,7 +70,7 @@ namespace IronworksTranslator.Services
             }
             catch (Exception ex)
             {
-                Log.Debug(ex, "Could not remove empty MiLMMT model directory {DirectoryPath}.", directoryPath);
+                Log.Debug(ex, "Could not remove empty local model directory {DirectoryPath}.", directoryPath);
             }
         }
     }

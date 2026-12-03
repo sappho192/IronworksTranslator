@@ -1,9 +1,11 @@
 ﻿using IronworksTranslator.Helpers;
 using IronworksTranslator.Models.Enums;
+using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Utils;
 using IronworksTranslator.Utils.Aspect;
 using Serilog;
 using System.IO;
+using System.Text.RegularExpressions;
 using Wpf.Ui.Appearance;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
@@ -22,6 +24,14 @@ namespace IronworksTranslator.Models.Settings
         private static int _deferredSaveFailureCount;
         private static IronworksSettings? _pendingDeferredSaveSettings;
         private static int _autoSaveSuppressionDepth;
+
+        private static readonly Regex LegacyLocalEngineLineRegex = new(
+            @"(?m)^(\s*translator_engine\s*:\s*)['""]?(?:MiLMMT|MiLLMT)['""]?(\s*)$",
+            RegexOptions.Compiled);
+
+        private static readonly Regex ExplicitAnyderModelTierRegex = new(
+            @"(?m)^\s*anyder_model_tier\s*:",
+            RegexOptions.Compiled);
 
         private static readonly IDeserializer SettingsDeserializer = new DeserializerBuilder()
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
@@ -113,8 +123,8 @@ namespace IronworksTranslator.Models.Settings
                 {
                     ClientLanguage = ClientLanguage.Korean,
                     TranslatorEngine = TranslatorEngine.Papago,
-                    MiLMMTModelSize = MiLMMTModelSize.Ironworks_1B,
-                    MiLMMTQuantization = MiLMMTQuantization.Q8_0,
+                    AnyderModelTier = AnyderModelProfiles.DefaultTier,
+                    HasExplicitAnyderModelTier = true,
                     LocalModelDevicePriority = localModelDevicePriority,
                     LocalModelDevicePriorityUserSelected = false,
                     DialogueTranslationMethod = DialogueTranslationMethod.MemorySearch,
@@ -262,7 +272,14 @@ namespace IronworksTranslator.Models.Settings
         {
             var normalized = NormalizeLegacySettingsYaml(settingsYaml);
             normalized = ExpandLegacyYamlAnchors(normalized);
-            return SettingsDeserializer.Deserialize<IronworksSettings>(normalized);
+            var settings = SettingsDeserializer.Deserialize<IronworksSettings>(normalized);
+            if (settings.TranslatorSettings != null)
+            {
+                settings.TranslatorSettings.HasExplicitAnyderModelTier = ExplicitAnyderModelTierRegex.IsMatch(normalized);
+                MigrateLegacyAnyderModelTier(settings.TranslatorSettings);
+            }
+
+            return settings;
         }
 
         private static string ExpandLegacyYamlAnchors(string yaml)
@@ -335,7 +352,25 @@ namespace IronworksTranslator.Models.Settings
         {
             lock (SettingsFileLock)
             {
-                return LegacyV1SettingsSerializer.Serialize(settings);
+                var translatorSettings = settings.TranslatorSettings;
+                var previousLegacySize = translatorSettings?.LegacyMiLMMTModelSize;
+                if (translatorSettings != null && previousLegacySize == null)
+                {
+                    translatorSettings.LegacyMiLMMTModelSize =
+                        AnyderModelProfiles.MapTierToLegacyModelSize(translatorSettings.AnyderModelTier);
+                }
+
+                try
+                {
+                    return LegacyV1SettingsSerializer.Serialize(settings);
+                }
+                finally
+                {
+                    if (translatorSettings != null)
+                    {
+                        translatorSettings.LegacyMiLMMTModelSize = previousLegacySize;
+                    }
+                }
             }
         }
 
@@ -363,11 +398,15 @@ namespace IronworksTranslator.Models.Settings
 
         internal static string NormalizeLegacySettingsYaml(string settingsYaml)
         {
-            return settingsYaml
-                .Replace("MiLLMT_1B_Q4_K_M", nameof(TranslatorEngine.MiLMMT))
-                .Replace("Ironworks_Ja_Ko", nameof(TranslatorEngine.MiLMMT))
-                .Replace("Ironworks Ja→Ko (사용 금지)", nameof(TranslatorEngine.MiLMMT))
-                .Replace("MiLLMT", nameof(TranslatorEngine.MiLMMT));
+            var normalized = settingsYaml
+                .Replace("MiLLMT_1B_Q4_K_M", nameof(TranslatorEngine.Anyder))
+                .Replace("Ironworks_Ja_Ko", nameof(TranslatorEngine.Anyder))
+                .Replace("Ironworks Ja→Ko (사용 금지)", nameof(TranslatorEngine.Anyder))
+                .Replace("MiLLMT_", "MiLMMT_");
+
+            return LegacyLocalEngineLineRegex.Replace(
+                normalized,
+                $"$1{nameof(TranslatorEngine.Anyder)}$2");
         }
 
         private static void WriteSettingsFile(string filePath, string contents)
@@ -411,7 +450,7 @@ namespace IronworksTranslator.Models.Settings
             if (!Enum.IsDefined(translatorSettings.ComposeTargetLanguage))
                 translatorSettings.ComposeTargetLanguage = TranslationLanguageCode.Japanese;
             NormalizeTranslatorEngine(translatorSettings);
-            NormalizeMiLMMTModelProfile(translatorSettings);
+            NormalizeAnyderModelTier(translatorSettings);
             NormalizeLocalModelDevicePriority(settings.TranslatorSettings!, recommendedDevicePriority);
         }
 
@@ -447,30 +486,40 @@ namespace IronworksTranslator.Models.Settings
             translatorSettings.LocalModelDevicePriority = resolvedPriority;
         }
 
-        private static void NormalizeMiLMMTModelProfile(TranslatorSettings translatorSettings)
+        private static void MigrateLegacyAnyderModelTier(TranslatorSettings translatorSettings)
         {
-            if (IronworksTranslator.Models.Translator.MiLMMTModelProfiles.IsSupported(
-                translatorSettings.MiLMMTModelSize,
-                translatorSettings.MiLMMTQuantization))
+            if (translatorSettings.LegacyMiLMMTModelSize is { } legacySize)
+            {
+                if (!translatorSettings.HasExplicitAnyderModelTier)
+                {
+                    var mappedTier = AnyderModelProfiles.MapLegacyModelSizeToTier(legacySize);
+                    Log.Information(
+                        "Migrated legacy local model size {LegacyModelSize} to Anyder tier {AnyderTier}.",
+                        legacySize,
+                        mappedTier);
+                    translatorSettings.AnyderModelTier = mappedTier;
+                    translatorSettings.HasExplicitAnyderModelTier = true;
+                }
+
+                translatorSettings.LegacyMiLMMTModelSize = null;
+            }
+        }
+
+        private static void NormalizeAnyderModelTier(TranslatorSettings translatorSettings)
+        {
+            MigrateLegacyAnyderModelTier(translatorSettings);
+
+            if (AnyderModelProfiles.IsSupported(translatorSettings.AnyderModelTier))
             {
                 return;
             }
 
-            var fallbackSize = IronworksTranslator.Models.Translator.MiLMMTModelProfiles.GetFallbackModelSize(
-                translatorSettings.MiLMMTModelSize);
-            var fallbackQuantization = IronworksTranslator.Models.Translator.MiLMMTModelProfiles.IsSupported(
-                fallbackSize,
-                translatorSettings.MiLMMTQuantization)
-                ? translatorSettings.MiLMMTQuantization
-                : IronworksTranslator.Models.Translator.MiLMMTModelProfiles.GetDefaultQuantization(fallbackSize);
+            var normalizedTier = AnyderModelProfiles.NormalizeTier(translatorSettings.AnyderModelTier);
             Log.Information(
-                "MiLMMT model profile normalized from {PreviousSize} {PreviousQuantization} to {Size} {Quantization}.",
-                translatorSettings.MiLMMTModelSize,
-                translatorSettings.MiLMMTQuantization,
-                fallbackSize,
-                fallbackQuantization);
-            translatorSettings.MiLMMTModelSize = fallbackSize;
-            translatorSettings.MiLMMTQuantization = fallbackQuantization;
+                "Anyder model tier normalized from {PreviousTier} to {ResolvedTier}.",
+                translatorSettings.AnyderModelTier,
+                normalizedTier);
+            translatorSettings.AnyderModelTier = normalizedTier;
         }
 
         internal static double NormalizeOpacity(double value, double fallback)

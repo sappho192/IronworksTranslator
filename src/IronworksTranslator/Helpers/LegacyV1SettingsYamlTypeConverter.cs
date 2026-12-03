@@ -12,7 +12,8 @@ namespace IronworksTranslator.Helpers
 
         public bool Accepts(Type type)
         {
-            return type == typeof(TranslatorEngine) || type == typeof(MiLMMTModelSize);
+            var effectiveType = Nullable.GetUnderlyingType(type) ?? type;
+            return effectiveType == typeof(TranslatorEngine) || effectiveType == typeof(MiLMMTModelSize);
         }
 
         public object ReadYaml(
@@ -20,17 +21,18 @@ namespace IronworksTranslator.Helpers
             Type type,
             ObjectDeserializer rootDeserializer)
         {
+            var effectiveType = Nullable.GetUnderlyingType(type) ?? type;
             var value = parser.Consume<Scalar>().Value;
-            var normalizedValue = NormalizeWireValue(type, value);
+            var normalizedValue = NormalizeWireValue(effectiveType, value);
 
-            if (Enum.TryParse(type, normalizedValue, ignoreCase: false, out var parsedValue) &&
+            if (Enum.TryParse(effectiveType, normalizedValue, ignoreCase: false, out var parsedValue) &&
                 parsedValue != null)
             {
                 return parsedValue;
             }
 
             throw new YamlException(
-                $"Unsupported {type.Name} settings value '{value}'.");
+                $"Unsupported {effectiveType.Name} settings value '{value}'.");
         }
 
         public void WriteYaml(
@@ -43,7 +45,7 @@ namespace IronworksTranslator.Helpers
 
             var wireValue = value switch
             {
-                TranslatorEngine.MiLMMT or TranslatorEngine.Anyder => StableTranslatorEngineValue,
+                TranslatorEngine.Anyder => StableTranslatorEngineValue,
                 MiLMMTModelSize modelSize => ToStableModelSizeValue(modelSize),
                 _ => value.ToString()!,
             };
@@ -56,7 +58,7 @@ namespace IronworksTranslator.Helpers
             if (type == typeof(TranslatorEngine) &&
                 string.Equals(value, StableTranslatorEngineValue, StringComparison.Ordinal))
             {
-                return nameof(TranslatorEngine.MiLMMT);
+                return nameof(TranslatorEngine.Anyder);
             }
 
             if (type == typeof(MiLMMTModelSize) &&

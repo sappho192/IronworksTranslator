@@ -7,101 +7,75 @@ namespace IronworksTranslator.Tests.Services;
 
 public class StartupMiLMMTUpgradePromptTests
 {
-    private static readonly MiLMMTModelProfile Target1BQ8 =
-        MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0);
-    private static readonly MiLMMTModelProfile Legacy1BQ8 =
-        MiLMMTModelProfiles.Retired.Single(p =>
-            p.AllowTemporaryFallback && p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
+    private static readonly LocalModelProfile TargetE2B =
+        AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
+    private static readonly LocalModelProfile LegacyV034B =
+        RetiredLocalModelProfiles.All.Single(p =>
+            p.AllowTemporaryFallback && p.FileName == "ironworks-translator-4b-v0.3.Q5_K_M.gguf");
 
     [Theory]
     [InlineData(TranslatorEngine.Papago)]
     [InlineData(TranslatorEngine.DeepL_API)]
-    public void Evaluate_IgnoresNonMiLMMTEngines(TranslatorEngine engine)
+    public void Evaluate_IgnoresNonLocalEngines(TranslatorEngine engine)
     {
         var plan = StartupMiLMMTUpgradePrompt.Evaluate(
             engine,
-            Target1BQ8,
-            p => p == Legacy1BQ8);
+            TargetE2B,
+            p => p == LegacyV034B);
 
         Assert.Equal(StartupMiLMMTUpgradeAction.None, plan.Action);
     }
 
     [Fact]
-    public void Evaluate_ReturnsNoneWhenTargetV10IsAlreadyAvailable()
+    public void Evaluate_ReturnsNoneWhenTargetAnyderModelIsAlreadyAvailable()
     {
         var plan = StartupMiLMMTUpgradePrompt.Evaluate(
-            TranslatorEngine.MiLMMT,
-            Target1BQ8,
-            p => p == Target1BQ8 || p == Legacy1BQ8);
+            TranslatorEngine.Anyder,
+            TargetE2B,
+            p => p == TargetE2B || p == LegacyV034B);
 
         Assert.Equal(StartupMiLMMTUpgradeAction.None, plan.Action);
     }
 
     [Fact]
-    public void Evaluate_ReturnsUpgradeFromLegacyWhenOnlyV01Exists()
+    public void Evaluate_ReturnsUpgradeFromLegacyWhenOnlyRetiredV03Exists()
     {
         var plan = StartupMiLMMTUpgradePrompt.Evaluate(
-            TranslatorEngine.MiLMMT,
-            Target1BQ8,
-            p => p == Legacy1BQ8);
+            TranslatorEngine.Anyder,
+            TargetE2B,
+            p => p == LegacyV034B);
 
         Assert.Equal(StartupMiLMMTUpgradeAction.UpgradeFromLegacyFallback, plan.Action);
-        Assert.Equal(Target1BQ8, plan.TargetProfile);
-        Assert.Equal([Legacy1BQ8], plan.LegacyFallbackProfiles);
+        Assert.Equal(TargetE2B, plan.TargetProfile);
+        Assert.Equal([LegacyV034B], plan.LegacyFallbackProfiles);
     }
 
     [Fact]
     public void Evaluate_ReturnsDownloadMissingModelWhenNoModelExists()
     {
         var plan = StartupMiLMMTUpgradePrompt.Evaluate(
-            TranslatorEngine.MiLMMT,
-            Target1BQ8,
+            TranslatorEngine.Anyder,
+            TargetE2B,
             _ => false);
 
         Assert.Equal(StartupMiLMMTUpgradeAction.DownloadMissingModel, plan.Action);
-        Assert.Equal(Target1BQ8, plan.TargetProfile);
+        Assert.Equal(TargetE2B, plan.TargetProfile);
         Assert.Empty(plan.LegacyFallbackProfiles);
-    }
-
-    [Fact]
-    public void Evaluate_AnyderMissing_RequestsDownloadWithoutMiLMMTLegacyFallback()
-    {
-        var anyderProfile = AnyderModelProfiles.Default;
-        var plan = StartupMiLMMTUpgradePrompt.Evaluate(
-            TranslatorEngine.Anyder,
-            anyderProfile,
-            p => p == Legacy1BQ8 || p == Target1BQ8);
-
-        Assert.Equal(StartupMiLMMTUpgradeAction.DownloadMissingModel, plan.Action);
-        Assert.Equal(anyderProfile, plan.TargetProfile);
-        Assert.Empty(plan.LegacyFallbackProfiles);
-    }
-
-    [Fact]
-    public void Evaluate_AnyderPresent_ReturnsNone()
-    {
-        var anyderProfile = AnyderModelProfiles.Default;
-        var plan = StartupMiLMMTUpgradePrompt.Evaluate(
-            TranslatorEngine.Anyder,
-            anyderProfile,
-            p => p == anyderProfile);
-
-        Assert.Equal(StartupMiLMMTUpgradeAction.None, plan.Action);
     }
 
     [Fact]
     public async Task RunIfNeededAsync_UpgradeAcceptedAndCleanupAccepted_DownloadsAndDeletesLegacy()
     {
         var prompt = new StartupMiLMMTUpgradePrompt();
-        var downloaded = new List<MiLMMTModelProfile>();
-        var deleted = new List<MiLMMTModelProfile>();
+        var downloaded = new List<LocalModelProfile>();
+        var deleted = new List<LocalModelProfile>();
         var fellBackToPapago = false;
         long reportedBytes = 0;
 
         await prompt.RunIfNeededAsync(
-            TranslatorEngine.MiLMMT,
-            Target1BQ8,
-            p => p == Legacy1BQ8 || downloaded.Contains(p),
+            TranslatorEngine.Anyder,
+            TargetE2B,
+            p => p == LegacyV034B || downloaded.Contains(p),
             (_, _) => Task.FromResult(true),
             _ => throw new InvalidOperationException("Unexpected missing-model prompt."),
             profile =>
@@ -122,14 +96,14 @@ public class StartupMiLMMTUpgradePromptTests
             () => fellBackToPapago = true,
             p => p.FileSize);
 
-        Assert.Equal([Target1BQ8], downloaded);
-        Assert.Equal(Legacy1BQ8.FileSize, reportedBytes);
-        Assert.Equal([Legacy1BQ8], deleted);
+        Assert.Equal([TargetE2B], downloaded);
+        Assert.Equal(LegacyV034B.FileSize, reportedBytes);
+        Assert.Equal([LegacyV034B], deleted);
         Assert.False(fellBackToPapago);
     }
 
     [Fact]
-    public async Task RunIfNeededAsync_UpgradePostponed_KeepsV01FallbackWithoutSwitchingEngine()
+    public async Task RunIfNeededAsync_UpgradePostponed_KeepsV03FallbackWithoutSwitchingEngine()
     {
         var prompt = new StartupMiLMMTUpgradePrompt();
         var downloadCalled = false;
@@ -137,9 +111,9 @@ public class StartupMiLMMTUpgradePromptTests
         var fellBackToPapago = false;
 
         await prompt.RunIfNeededAsync(
-            TranslatorEngine.MiLMMT,
-            Target1BQ8,
-            p => p == Legacy1BQ8,
+            TranslatorEngine.Anyder,
+            TargetE2B,
+            p => p == LegacyV034B,
             (_, _) => Task.FromResult(false),
             _ => throw new InvalidOperationException("Unexpected missing-model prompt."),
             _ =>
@@ -161,16 +135,16 @@ public class StartupMiLMMTUpgradePromptTests
     }
 
     [Fact]
-    public async Task RunIfNeededAsync_UpgradeDownloadFails_SkipsCleanupAndKeepsV01Fallback()
+    public async Task RunIfNeededAsync_UpgradeDownloadFails_SkipsCleanupAndKeepsV03Fallback()
     {
         var prompt = new StartupMiLMMTUpgradePrompt();
         var cleanupCalled = false;
         var fellBackToPapago = false;
 
         await prompt.RunIfNeededAsync(
-            TranslatorEngine.MiLMMT,
-            Target1BQ8,
-            p => p == Legacy1BQ8,
+            TranslatorEngine.Anyder,
+            TargetE2B,
+            p => p == LegacyV034B,
             (_, _) => Task.FromResult(true),
             _ => throw new InvalidOperationException("Unexpected missing-model prompt."),
             _ => false,
@@ -193,8 +167,8 @@ public class StartupMiLMMTUpgradePromptTests
         var fellBackToPapago = false;
 
         await prompt.RunIfNeededAsync(
-            TranslatorEngine.MiLMMT,
-            Target1BQ8,
+            TranslatorEngine.Anyder,
+            TargetE2B,
             _ => false,
             (_, _) => throw new InvalidOperationException("Unexpected legacy upgrade prompt."),
             _ => Task.FromResult(false),
@@ -209,22 +183,22 @@ public class StartupMiLMMTUpgradePromptTests
     [Fact]
     public async Task DeleteModelFileAsync_UnloadsBeforeDeletingFileAndTempFileAndEmptyDirectory()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), $"iw-milmmt-test-{Guid.NewGuid():N}");
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"iw-anyder-test-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempRoot);
 
         try
         {
-            var profile = new MiLMMTModelProfile(
-                MiLMMTModelSize.MiLMMT_1B,
-                MiLMMTQuantization.Q8_0,
-                "test/repo",
-                "model.gguf",
-                4,
-                "0000",
-                1.0,
-                [TranslationLanguageCode.Korean],
-                "note",
-                DirectoryNameOverride: tempRoot);
+            var profile = new LocalModelProfile(
+                Id: "test-profile",
+                DisplayName: "Test Model",
+                DirectoryName: tempRoot,
+                Repository: "test/repo",
+                FileName: "model.gguf",
+                FileSize: 4,
+                Sha256: "0000",
+                EstimatedMemoryGb: 1.0,
+                SupportedLanguages: [TranslationLanguageCode.Korean],
+                NoteKey: "note");
 
             File.WriteAllText(profile.FilePath, "data");
             File.WriteAllText($"{profile.FilePath}.download", "part");

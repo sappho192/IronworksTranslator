@@ -14,7 +14,7 @@ namespace IronworksTranslator.Utils.Translator
     internal sealed record TranslatorFallbackDecision(
         TranslatorFallbackActionKind Kind,
         TranslatorEngine? Engine = null,
-        MiLMMTModelProfile? Profile = null)
+        LocalModelProfile? Profile = null)
     {
         public static TranslatorFallbackDecision None { get; } = new(TranslatorFallbackActionKind.None);
     }
@@ -79,8 +79,8 @@ namespace IronworksTranslator.Utils.Translator
             TranslatorEngine activeEngine,
             Func<TranslatorEngine, bool> isUnavailable,
             int deeplApiKeyCount,
-            MiLMMTModelProfile currentProfile,
-            Func<MiLMMTModelProfile, bool> isModelAvailable)
+            LocalModelProfile currentProfile,
+            Func<LocalModelProfile, bool> isModelAvailable)
         {
             ArgumentNullException.ThrowIfNull(isUnavailable);
             ArgumentNullException.ThrowIfNull(currentProfile);
@@ -107,44 +107,40 @@ namespace IronworksTranslator.Utils.Translator
             return localProfile != null
                 ? new TranslatorFallbackDecision(
                     TranslatorFallbackActionKind.UseLocalModel,
-                    TranslatorEngine.MiLMMT,
+                    TranslatorEngine.Anyder,
                     localProfile)
                 : new TranslatorFallbackDecision(
                     TranslatorFallbackActionKind.DownloadLocalModel,
-                    TranslatorEngine.MiLMMT,
+                    TranslatorEngine.Anyder,
                     GetDownloadProfile(currentProfile));
         }
 
-        internal static MiLMMTModelProfile? FindAvailableLocalProfile(
-            MiLMMTModelProfile currentProfile,
-            Func<MiLMMTModelProfile, bool> isModelAvailable)
+        internal static LocalModelProfile? FindAvailableLocalProfile(
+            LocalModelProfile currentProfile,
+            Func<LocalModelProfile, bool> isModelAvailable)
         {
             if (isModelAvailable(currentProfile))
             {
                 return currentProfile;
             }
 
-            var officialAvailable = MiLMMTModelProfiles.All
-                .OrderBy(profile => profile.Size == currentProfile.Size ? 0 : 1)
-                .ThenBy(profile => profile.FileSize)
+            var officialAvailable = AnyderModelProfiles.All
+                .OrderBy(profile => profile.FileSize)
                 .FirstOrDefault(isModelAvailable);
             if (officialAvailable != null)
             {
                 return officialAvailable;
             }
 
-            return MiLMMTModelProfiles.FindTemporaryFallbackProfile(currentProfile, isModelAvailable);
+            return AnyderModelProfiles.FindTemporaryFallbackProfile(currentProfile, isModelAvailable);
         }
 
         /// <summary>
-        /// Emergency downloads stay on the 1B model so they finish quickly and run on any PC.
-        /// The user's quantization choice is kept when they already picked a 1B profile.
+        /// Emergency downloads stay on the lightweight 1B model so they finish quickly and run on any PC.
         /// </summary>
-        internal static MiLMMTModelProfile GetDownloadProfile(MiLMMTModelProfile currentProfile)
+        internal static LocalModelProfile GetDownloadProfile(LocalModelProfile currentProfile)
         {
-            return currentProfile.Size == MiLMMTModelSize.Ironworks_1B
-                ? currentProfile
-                : MiLMMTModelProfiles.Get(MiLMMTModelSize.Ironworks_1B, MiLMMTQuantization.Q8_0);
+            return AnyderModelProfiles.EmergencyFallback;
         }
 
         private static bool IsCloudEngine(TranslatorEngine engine)

@@ -162,7 +162,7 @@ namespace IronworksTranslator.Views.Windows
                         var sourceLanguage =
                             IronworksSettings.Instance.ChannelSettings.NpcDialog.MajorLanguage;
                         var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
-                        var modelProfile = MiLMMTModelProfiles.GetEffectiveProfileForEngine(engine);
+                        var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
                         var targetLanguage =
                             (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
                         var translated = await TranslateAsync(msg, sourceLanguage, engine, speaker).ConfigureAwait(false);

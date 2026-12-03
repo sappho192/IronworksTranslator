@@ -14,7 +14,7 @@ namespace IronworksTranslator.Views.Windows
     {
         private readonly ModelDownloadService _downloadService;
         private readonly TranslatorEngine? _requestedEngine;
-        private readonly MiLMMTModelProfile? _requestedMiLMMTProfile;
+        private readonly LocalModelProfile? _requestedLocalModelProfile;
         private readonly bool _isAutomaticFallback;
         private readonly CancellationTokenSource _downloadCancellation = new();
         private readonly CancellationTokenSource _closeDelayCancellation = new();
@@ -38,12 +38,12 @@ namespace IronworksTranslator.Views.Windows
         /// </param>
         public InitializationWindow(
             TranslatorEngine? requestedEngine = null,
-            MiLMMTModelProfile? requestedMiLMMTProfile = null,
+            LocalModelProfile? requestedLocalModelProfile = null,
             bool isAutomaticFallback = false,
             ModelDownloadService? downloadService = null)
         {
             _requestedEngine = requestedEngine;
-            _requestedMiLMMTProfile = requestedMiLMMTProfile;
+            _requestedLocalModelProfile = requestedLocalModelProfile;
             _isAutomaticFallback = isAutomaticFallback;
             _downloadService = downloadService ?? new ModelDownloadService();
 
@@ -75,12 +75,9 @@ namespace IronworksTranslator.Views.Windows
                     ?? IronworksSettings.Instance?.TranslatorSettings?.TranslatorEngine
                     ?? TranslatorEngine.Papago;
 
-                if (selectedEngine is TranslatorEngine.MiLMMT or TranslatorEngine.Anyder)
+                if (selectedEngine == TranslatorEngine.Anyder)
                 {
-                    var profile = _requestedMiLMMTProfile
-                        ?? (selectedEngine == TranslatorEngine.Anyder
-                            ? AnyderModelProfiles.Default
-                            : MiLMMTModelProfiles.GetCurrent());
+                    var profile = _requestedLocalModelProfile ?? AnyderModelProfiles.GetCurrent();
                     var progress = new Progress<ModelDownloadProgress>(ApplyProgress);
                     await _downloadService.PrepareMiLMMTModelAsync(
                         profile,
