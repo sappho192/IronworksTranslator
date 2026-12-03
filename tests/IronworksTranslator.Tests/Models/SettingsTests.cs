@@ -203,10 +203,10 @@ public class SettingsTests
         Assert.Equal("Anyder E4B v0.1 (Q6_K)", tierE4B.DisplayName);
         Assert.Equal("sappho192/anyder-e4b-v0.1", tierE4B.Repository);
         Assert.Equal("anyder-e4b-v0.1.Q6_K.gguf", tierE4B.FileName);
-        Assert.Equal(6172056480L, tierE4B.FileSize);
-        Assert.Equal("33f2a12d97c4b3765dd6c7ffc721986f56f3bc081a2f1f67c352cdf5b2eb903d", tierE4B.Sha256);
+        Assert.Equal(5445393312L, tierE4B.FileSize);
+        Assert.Equal("3ef780e42d817d86f56606c61cc5c80bddb2a6753c239e4ad2e4989643b79716", tierE4B.Sha256);
         Assert.Equal(4.3, tierE4B.EstimatedMemoryGb);
-        Assert.Equal(6.6, tierE4B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
+        Assert.Equal(5.9, tierE4B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
         Assert.EndsWith("anyder-e4b-v0.1", tierE4B.DirectoryPath, StringComparison.OrdinalIgnoreCase);
         Assert.True(tierE4B.SupportsGlossaryPrompt);
         Assert.True(tierE4B.SupportsStylePrompt);

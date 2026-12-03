@@ -59,8 +59,8 @@ namespace IronworksTranslator.Models.Translator
                 DirectoryName: "anyder-e4b-v0.1",
                 Repository: "sappho192/anyder-e4b-v0.1",
                 FileName: "anyder-e4b-v0.1.Q6_K.gguf",
-                FileSize: 6172056480L,
-                Sha256: "33f2a12d97c4b3765dd6c7ffc721986f56f3bc081a2f1f67c352cdf5b2eb903d",
+                FileSize: 5445393312L,
+                Sha256: "3ef780e42d817d86f56606c61cc5c80bddb2a6753c239e4ad2e4989643b79716",
                 EstimatedMemoryGb: 4.3,
                 SupportedLanguages: AllLanguages,
                 NoteKey: "settings.translator.engine.anyder.note.e4b",
@@ -69,7 +69,7 @@ namespace IronworksTranslator.Models.Translator
                 AllowTemporaryFallback: false,
                 SupportsGlossaryPrompt: true,
                 SupportsStylePrompt: true,
-                EstimatedCpuMemoryGb: 6.6),
+                EstimatedCpuMemoryGb: 5.9),
         ];
 
         public static IReadOnlyList<LocalModelProfile> All => Profiles;
