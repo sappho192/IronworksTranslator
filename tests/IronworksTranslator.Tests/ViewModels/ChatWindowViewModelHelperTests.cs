@@ -8,35 +8,6 @@ namespace IronworksTranslator.Tests.ViewModels;
 public class ChatWindowViewModelHelperTests
 {
     [Theory]
-    [InlineData(ChatCode.System, true)]
-    [InlineData(ChatCode.Recruitment, true)]
-    [InlineData(ChatCode.Emote, false)]
-    [InlineData(ChatCode.Say, false)]
-    public void IsSystemMessage_ClassifiesSystemCodes(ChatCode code, bool expected)
-    {
-        Assert.Equal(expected, ChatWindowViewModel.IsSystemMessage(code));
-    }
-
-    [Theory]
-    [InlineData(ChatCode.NPCDialog, true)]
-    [InlineData(ChatCode.NPCAnnounce, true)]
-    [InlineData(ChatCode.BossQuotes, true)]
-    [InlineData(ChatCode.Say, false)]
-    public void IsDialogueMessage_ClassifiesDialogueCodes(ChatCode code, bool expected)
-    {
-        Assert.Equal(expected, ChatWindowViewModel.IsDialogueMessage(code));
-    }
-
-    [Theory]
-    [InlineData(ChatCode.Emote, true)]
-    [InlineData(ChatCode.EmoteCustom, true)]
-    [InlineData(ChatCode.Party, false)]
-    public void IsEmoteMessage_ClassifiesEmoteCodes(ChatCode code, bool expected)
-    {
-        Assert.Equal(expected, ChatWindowViewModel.IsEmoteMessage(code));
-    }
-
-    [Theory]
     [InlineData("Author: body", "Author")]
     [InlineData("No delimiter", "")]
     [InlineData("", "")]

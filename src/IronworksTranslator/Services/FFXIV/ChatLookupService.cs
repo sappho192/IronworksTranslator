@@ -504,9 +504,7 @@ namespace IronworksTranslator.Services.FFXIV
         {
             var handler = CurrentMemoryHandler;
             if (handler == null
-                || !HasAnyDialogueCapability(
-                    handler.Reader.CanGetCurrentTalk(),
-                    handler.Reader.CanGetBattleTalk()))
+                || (!handler.Reader.CanGetCurrentTalk() && !handler.Reader.CanGetBattleTalk()))
             {
                 LogTalkNotReady();
                 return;
@@ -522,13 +520,6 @@ namespace IronworksTranslator.Services.FFXIV
             {
                 dialogueTimer.Change(0, dPeriod);
             }
-        }
-
-        internal static bool HasAnyDialogueCapability(
-            bool standardTalk,
-            bool battleTalk)
-        {
-            return standardTalk || battleTalk;
         }
 
         private void OnMemoryLocationsFound(

@@ -355,31 +355,9 @@ namespace IronworksTranslator.ViewModels.Pages
         private void InitializeViewModel()
         {
             CurrentTheme = ApplicationThemeManager.GetAppTheme();
-            AppVersion = $"{Localizer.GetString("version")}: {GetAssemblyVersion()}";
+            AppVersion = $"{Localizer.GetString("version")}: {BuildInfo.ReleaseVersion}";
 
             _isInitialized = true;
-        }
-
-        private static string GetAssemblyVersion()
-        {
-            var assembly = Assembly.GetExecutingAssembly();
-            var informationalVersion = assembly
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()
-                ?.InformationalVersion;
-
-            return FormatDisplayVersion(informationalVersion)
-                ?? assembly.GetName().Version?.ToString(3)
-                ?? string.Empty;
-        }
-
-        internal static string? FormatDisplayVersion(string? informationalVersion)
-        {
-            if (string.IsNullOrWhiteSpace(informationalVersion))
-            {
-                return null;
-            }
-
-            return informationalVersion.Split('+', 2)[0];
         }
 
         public void RefreshLogDirectorySize()

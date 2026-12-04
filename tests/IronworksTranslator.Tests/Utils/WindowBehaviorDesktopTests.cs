@@ -1,21 +1,18 @@
 using IronworksTranslator.Models.Settings;
+using IronworksTranslator.Tests.TestSupport;
 using IronworksTranslator.Utils.UI;
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace IronworksTranslator.Tests.Utils;
 
 // Opt-in because these tests create real HWNDs and briefly activate their own test window.
 public class WindowBehaviorDesktopTests
 {
-    public static bool DesktopSmokeEnabled =>
-        Environment.GetEnvironmentVariable("IRONWORKS_WINDOW_SMOKE") == "1";
+    public static bool DesktopSmokeEnabled => DesktopSmokeTestSupport.IsEnabled;
 
     [Fact(Skip = "Set IRONWORKS_WINDOW_SMOKE=1 on an interactive Windows desktop.", SkipUnless = nameof(DesktopSmokeEnabled))]
     public void NativeStates_RestoreNormalAndMaximizedWithoutStealingFocus()
@@ -243,7 +240,7 @@ public class WindowBehaviorDesktopTests
                 Assert.True(navigation.ReplaceContent(page, null));
                 PumpDispatcher();
                 card.ApplyTemplate();
-                var outer = FindVisualDescendants<ScrollViewer>(navigation)
+                var outer = DesktopSmokeTestSupport.FindVisualDescendants<ScrollViewer>(navigation)
                     .First(viewer => viewer != inner && viewer.ScrollableHeight > 0);
                 Assert.Equal(0, inner.ScrollableHeight);
                 var border = Assert.IsType<Border>(card.Template.FindName("ContentBorder", card));
@@ -311,7 +308,7 @@ public class WindowBehaviorDesktopTests
                 Assert.True(navigation.ReplaceContent(page, null));
                 PumpDispatcher();
                 Assert.True(NavigationScrollHint.GetHasMoreBelow(navigation));
-                var scroller = FindVisualDescendants<ScrollViewer>(navigation)
+                var scroller = DesktopSmokeTestSupport.FindVisualDescendants<ScrollViewer>(navigation)
                     .First(viewer => viewer.ScrollableHeight > 0);
                 scroller.ScrollToBottom();
                 PumpDispatcher();
@@ -343,16 +340,6 @@ public class WindowBehaviorDesktopTests
                 window.Close();
             }
         });
-    }
-
-    private static IEnumerable<T> FindVisualDescendants<T>(DependencyObject parent) where T : DependencyObject
-    {
-        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, index);
-            if (child is T match) yield return match;
-            foreach (var descendant in FindVisualDescendants<T>(child)) yield return descendant;
-        }
     }
 
     [Fact(Skip = "Set IRONWORKS_WINDOW_SMOKE=1 on an interactive Windows desktop.", SkipUnless = nameof(DesktopSmokeEnabled))]
@@ -440,26 +427,7 @@ public class WindowBehaviorDesktopTests
         Assert.Equal(!excluded, window.ShowInTaskbar);
     }
 
-    private static void PumpDispatcher()
-    {
-        var frame = new DispatcherFrame();
-        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
-            new Action(() => frame.Continue = false));
-        Dispatcher.PushFrame(frame);
-    }
+    private static void PumpDispatcher() => DesktopSmokeTestSupport.PumpDispatcher();
 
-    private static void RunSta(Action action)
-    {
-        Exception? error = null;
-        var thread = new Thread(() =>
-        {
-            try { action(); }
-            catch (Exception ex) { error = ex; }
-            finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Desktop smoke test timed out.");
-        if (error != null) ExceptionDispatchInfo.Capture(error).Throw();
-    }
+    private static void RunSta(Action action) => DesktopSmokeTestSupport.RunSta(action);
 }

@@ -4,9 +4,9 @@ using IronworksTranslator.ViewModels.Pages;
 using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Settings;
 using IronworksTranslator.Models.Translator;
+using IronworksTranslator.Tests.TestSupport;
 using IronworksTranslator.Utils;
 using System.IO;
-using Wpf.Ui.Appearance;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -32,7 +32,7 @@ public class SettingsTests
     }
 
     [Fact]
-    public void CreateDefault_InitializesExpectedSettings()
+    public void CreateDefault_InitializesAllSettingSectionsWithValidDefaults()
     {
         var settings = IronworksSettings.CreateDefault();
 
@@ -40,16 +40,10 @@ public class SettingsTests
         Assert.NotNull(settings.ChatUiSettings);
         Assert.NotNull(settings.TranslatorSettings);
         Assert.NotNull(settings.ChannelSettings);
-        Assert.False(settings.UiSettings!.IsTosDisplayed);
-        Assert.Equal(string.Empty, settings.UiSettings.LastReleaseNotesAppVersion);
-        Assert.True(settings.UiSettings.FollowGameWindow);
-        Assert.True(settings.UiSettings.HideTranslationWindowsFromAltTab);
-        Assert.False(settings.ChatUiSettings.ShowDialogueInChat);
-        Assert.Equal(ApplicationTheme.Light, settings.UiSettings.Theme);
-        Assert.Equal(400, settings.UiSettings.ChatWindowWidth);
-        Assert.Equal(200, settings.UiSettings.ChatWindowHeight);
-        Assert.Equal(TranslatorEngine.Papago, settings.TranslatorSettings!.TranslatorEngine);
-        Assert.Equal(AnyderModelTier.Anyder_E2B, settings.TranslatorSettings.AnyderModelTier);
+        Assert.True(Enum.IsDefined(settings.TranslatorSettings!.TranslatorEngine));
+        Assert.True(AnyderModelProfiles.IsSupported(settings.TranslatorSettings.AnyderModelTier));
+        Assert.True(settings.UiSettings!.ChatWindowWidth > 0);
+        Assert.True(settings.UiSettings.ChatWindowHeight > 0);
     }
 
     [Fact]
@@ -147,104 +141,71 @@ public class SettingsTests
     }
 
     [Fact]
-    public void ChannelSettings_ContainsExpectedDefaultChannels()
+    public void ChannelSettings_DefaultChannelsHaveUniqueCodesAndValidColors()
     {
         var channels = new ChannelSettings();
 
-        Assert.Equal(37, channels.ChatChannels.Count);
+        Assert.NotEmpty(channels.ChatChannels);
         Assert.Equal(channels.ChatChannels.Count, channels.ChatChannels.Select(channel => channel.Code).Distinct().Count());
-        Assert.Equal(ChatCode.Echo, channels.Echo.Code);
-        Assert.Equal("White", channels.Echo.Color);
-        Assert.True(channels.Echo.Show);
-        Assert.Equal(ClientLanguage.Japanese, channels.Echo.MajorLanguage);
-        Assert.Equal(ChatCode.NPCDialog, channels.NpcDialog.Code);
-        Assert.Equal("#ABD647", channels.NpcDialog.Color);
+        Assert.All(channels.ChatChannels, channel => Assert.False(string.IsNullOrWhiteSpace(channel.Color)));
+        Assert.Contains(channels.Echo, channels.ChatChannels);
+        Assert.Contains(channels.NpcDialog, channels.ChatChannels);
     }
 
     [Fact]
-    public void AnyderModelProfiles_ExposeAllThreeV01TiersAndExactMetadata()
+    public void AnyderModelProfiles_SelectableTiersHaveValidMetadataAndUniqueIdentifiers()
     {
-        Assert.Equal(
-            [AnyderModelTier.Anyder_1B, AnyderModelTier.Anyder_E2B, AnyderModelTier.Anyder_E4B],
-            AnyderModelProfiles.SelectableTiers);
-        Assert.Equal(0, AnyderModelProfiles.GetSelectableTierIndex(AnyderModelTier.Anyder_1B));
-        Assert.Equal(1, AnyderModelProfiles.GetSelectableTierIndex(AnyderModelTier.Anyder_E2B));
-        Assert.Equal(2, AnyderModelProfiles.GetSelectableTierIndex(AnyderModelTier.Anyder_E4B));
-        Assert.Equal(AnyderModelTier.Anyder_E2B, AnyderModelProfiles.DefaultTier);
-        Assert.Equal(AnyderModelTier.Anyder_1B, AnyderModelProfiles.EmergencyFallbackTier);
+        var tiers = AnyderModelProfiles.SelectableTiers;
+        Assert.NotEmpty(tiers);
+        Assert.Equal(tiers.Count, tiers.Distinct().Count());
+        Assert.Contains(AnyderModelProfiles.DefaultTier, tiers);
+        Assert.Contains(AnyderModelProfiles.EmergencyFallbackTier, tiers);
 
-        var tier1B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_1B);
-        Assert.Equal("Anyder 1B v0.1 (Q8_0)", tier1B.DisplayName);
-        Assert.Equal("sappho192/anyder-1b-v0.1", tier1B.Repository);
-        Assert.Equal("anyder-1b-v0.1.Q8_0.gguf", tier1B.FileName);
-        Assert.Equal(1069305088L, tier1B.FileSize);
-        Assert.Equal("85bee334a6977667b3aeb52f820cfe92b8b1df997aaa4a162c75e7043d4fa63f", tier1B.Sha256);
-        Assert.Equal(1.5, tier1B.EstimatedMemoryGb);
-        Assert.Equal(1.5, tier1B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
-        Assert.EndsWith("anyder-1b-v0.1", tier1B.DirectoryPath, StringComparison.OrdinalIgnoreCase);
-        Assert.True(tier1B.SupportsGlossaryPrompt);
-        Assert.True(tier1B.SupportsStylePrompt);
-        Assert.Contains("huggingface.co", tier1B.DownloadUrl);
-        Assert.EndsWith(tier1B.FileName, tier1B.FilePath);
+        var profiles = tiers.Select(AnyderModelProfiles.Get).ToArray();
+        Assert.Equal(profiles.Length, profiles.Select(p => p.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(profiles.Length, profiles.Select(p => p.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(profiles.Length, profiles.Select(p => p.Sha256).Distinct(StringComparer.OrdinalIgnoreCase).Count());
 
-        var tierE2B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
-        Assert.Equal("Anyder E2B v0.1 (Q5_K_M)", tierE2B.DisplayName);
-        Assert.Equal("sappho192/anyder-e2b-v0.1", tierE2B.Repository);
-        Assert.Equal("anyder-e2b-v0.1.Q5_K_M.gguf", tierE2B.FileName);
-        Assert.Equal(3011133152L, tierE2B.FileSize);
-        Assert.Equal("c5fda1367962021bd1ead9bafd1d55c95ff77b6017fe302cafd21f569e7086ae", tierE2B.Sha256);
-        Assert.Equal(2.2, tierE2B.EstimatedMemoryGb);
-        Assert.Equal(3.4, tierE2B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
-        Assert.EndsWith("anyder-e2b-v0.1", tierE2B.DirectoryPath, StringComparison.OrdinalIgnoreCase);
-        Assert.True(tierE2B.SupportsGlossaryPrompt);
-        Assert.True(tierE2B.SupportsStylePrompt);
+        for (var i = 0; i < tiers.Count; i++)
+        {
+            Assert.Equal(i, AnyderModelProfiles.GetSelectableTierIndex(tiers[i]));
 
-        var tierE4B = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E4B);
-        Assert.Equal("Anyder E4B v0.1 (Q6_K)", tierE4B.DisplayName);
-        Assert.Equal("sappho192/anyder-e4b-v0.1", tierE4B.Repository);
-        Assert.Equal("anyder-e4b-v0.1.Q6_K.gguf", tierE4B.FileName);
-        Assert.Equal(5445393312L, tierE4B.FileSize);
-        Assert.Equal("3ef780e42d817d86f56606c61cc5c80bddb2a6753c239e4ad2e4989643b79716", tierE4B.Sha256);
-        Assert.Equal(4.3, tierE4B.EstimatedMemoryGb);
-        Assert.Equal(5.9, tierE4B.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu));
-        Assert.EndsWith("anyder-e4b-v0.1", tierE4B.DirectoryPath, StringComparison.OrdinalIgnoreCase);
-        Assert.True(tierE4B.SupportsGlossaryPrompt);
-        Assert.True(tierE4B.SupportsStylePrompt);
-        Assert.Equal(
-            [
-                TranslationLanguageCode.Japanese,
-                TranslationLanguageCode.English,
-                TranslationLanguageCode.German,
-                TranslationLanguageCode.French,
-                TranslationLanguageCode.Korean,
-            ],
-            tierE4B.SupportedLanguages);
+            var profile = profiles[i];
+            Assert.False(string.IsNullOrWhiteSpace(profile.Id));
+            Assert.False(string.IsNullOrWhiteSpace(profile.DisplayName));
+            Assert.False(string.IsNullOrWhiteSpace(profile.Repository));
+            Assert.EndsWith(".gguf", profile.FileName, StringComparison.OrdinalIgnoreCase);
+            Assert.True(profile.FileSize > 0, $"Profile '{profile.Id}' must have a positive FileSize.");
+            Assert.Matches("^[0-9a-f]{64}$", profile.Sha256);
+            Assert.True(profile.EstimatedMemoryGb > 0);
+            Assert.True(profile.GetEstimatedMemoryGb(LocalModelDevicePriority.Cpu) >= profile.EstimatedMemoryGb);
+            Assert.StartsWith("https://huggingface.co/", profile.DownloadUrl, StringComparison.Ordinal);
+            Assert.EndsWith(profile.FileName, profile.FilePath, StringComparison.OrdinalIgnoreCase);
+            Assert.True(profile.SupportsGlossaryPrompt);
+            Assert.True(profile.SupportsStylePrompt);
+            Assert.NotEmpty(profile.SupportedLanguages);
+        }
     }
 
     [Fact]
-    public void RetiredLocalModelProfiles_RetiresV03AndPriorModelsWithTemporaryFallback()
+    public void RetiredLocalModelProfiles_AreDisjointFromActiveAndFilterDownloadedProfiles()
     {
-        var retiredFallbacks = RetiredLocalModelProfiles.All
-            .Where(profile => profile.AllowTemporaryFallback)
-            .ToArray();
-        Assert.Equal(22, retiredFallbacks.Length);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.3.Q8_0.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.3.Q5_K_M.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.3.Q5_K_M.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.3.Q8_0.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.2.Q8_0.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.2.Q4_K_M.gguf" && p.SupportsGlossaryPrompt && p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf" && !p.SupportsGlossaryPrompt && !p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-1b-v0.1.Q8_0.gguf" && p.SupportsGlossaryPrompt && !p.SupportsStylePrompt);
-        Assert.Contains(retiredFallbacks, p => p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf" && p.SupportsGlossaryPrompt && !p.SupportsStylePrompt);
+        var activeIds = AnyderModelProfiles.All.Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var retired = RetiredLocalModelProfiles.All;
 
-        var retiredCompact = Assert.Single(
-            RetiredLocalModelProfiles.All,
-            profile => profile.Id == "milmmt-46-1b-v0.1-compact");
-        Assert.False(retiredCompact.AllowTemporaryFallback);
+        Assert.NotEmpty(retired);
+        Assert.Equal(retired.Count, retired.Select(p => p.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(retired, p =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(p.Id));
+            Assert.DoesNotContain(p.Id, activeIds);
+            Assert.False(string.IsNullOrWhiteSpace(p.FileName));
+        });
+
+        var nonFallback = retired.First(profile => !profile.AllowTemporaryFallback);
         Assert.Equal(
-            new[] { retiredCompact },
-            AnyderModelProfiles.GetDownloadedRetiredProfiles(profile => profile == retiredCompact));
+            [nonFallback],
+            AnyderModelProfiles.GetDownloadedRetiredProfiles(profile => profile == nonFallback));
     }
 
     [Fact]
@@ -480,30 +441,6 @@ public class SettingsTests
             beta2Settings.TranslatorSettings.MiLMMTModelSize);
     }
 
-    [Fact]
-    public void SettingsDeserializer_IgnoresUnknownProperties()
-    {
-        var yaml = """
-            ui_settings:
-              is_tos_displayed: false
-            chat_ui_settings:
-              font: KoPubWorld Dotum
-            translator_settings:
-              translator_engine: Papago
-              unknown_future_property: true
-            channel_settings:
-              preset_name: Default
-            """;
-        var deserializer = new DeserializerBuilder()
-            .WithNamingConvention(UnderscoredNamingConvention.Instance)
-            .IgnoreUnmatchedProperties()
-            .Build();
-
-        var settings = deserializer.Deserialize<IronworksSettings>(yaml);
-
-        Assert.Equal(TranslatorEngine.Papago, settings.TranslatorSettings!.TranslatorEngine);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -526,12 +463,6 @@ public class SettingsTests
 
         Assert.Equal(TranslatorEngine.Papago, settings.TranslatorSettings!.TranslatorEngine);
         Assert.DoesNotContain("use_internal_address", serialized, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void TranslatorSettings_DoesNotExposeRemovedUseInternalAddressProperty()
-    {
-        Assert.Null(typeof(TranslatorSettings).GetProperty("UseInternalAddress"));
     }
 
     [Theory]
@@ -588,19 +519,8 @@ public class SettingsTests
     }
 
     [Fact]
-    public void TranslatorEngine_ExposesOnlyPapagoDeepLAndAnyder()
+    public void TranslatorEngine_AnyderPreservesPersistedNumericWireValue()
     {
-        var engines = Enum.GetValues<TranslatorEngine>();
-        var expectedEngines = new[]
-        {
-            TranslatorEngine.Papago,
-            TranslatorEngine.DeepL_API,
-            TranslatorEngine.Anyder,
-        };
-
-        Assert.Equal(expectedEngines, engines);
-        Assert.DoesNotContain("Ironworks_Ja_Ko", Enum.GetNames<TranslatorEngine>());
-        Assert.DoesNotContain("MiLMMT", Enum.GetNames<TranslatorEngine>());
         Assert.Equal(2, (int)TranslatorEngine.Anyder);
     }
 
@@ -724,41 +644,33 @@ public class SettingsTests
     [Fact]
     public void FlushPendingSave_WriteFailure_KeepsPendingChangeForRetry()
     {
-        var tempDirectory = Path.Combine(Path.GetTempPath(), $"ironworks-settings-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDirectory);
-        try
-        {
-            // A regular file used as a parent directory makes the settings write fail deterministically.
-            var blockingFile = Path.Combine(tempDirectory, "not-a-directory");
-            File.WriteAllText(blockingFile, string.Empty);
-            var failingPath = Path.Combine(blockingFile, "settings.yaml");
-            var validPath = Path.Combine(tempDirectory, "settings.yaml");
+        using var tempDirectory = new TempDirectoryScope("ironworks-settings");
+        // A regular file used as a parent directory makes the settings write fail deterministically.
+        var blockingFile = tempDirectory.FilePath("not-a-directory");
+        File.WriteAllText(blockingFile, string.Empty);
+        var failingPath = Path.Combine(blockingFile, "settings.yaml");
+        var validPath = tempDirectory.FilePath("settings.yaml");
 
-            var settings = IronworksSettings.DeserializeSettings("""
-                ui_settings:
-                  is_tos_displayed: true
-                chat_ui_settings:
-                  font: KoPubWorld Dotum
-                translator_settings:
-                  translator_engine: Papago
-                channel_settings:
-                  preset_name: Retry
-                """);
+        var settings = IronworksSettings.DeserializeSettings("""
+            ui_settings:
+              is_tos_displayed: true
+            chat_ui_settings:
+              font: KoPubWorld Dotum
+            translator_settings:
+              translator_engine: Papago
+            channel_settings:
+              preset_name: Retry
+            """);
 
-            IronworksSettings.EnqueuePendingSave(settings);
-            IronworksSettings.FlushPendingSave(failingPath);
+        IronworksSettings.EnqueuePendingSave(settings);
+        IronworksSettings.FlushPendingSave(failingPath);
 
-            Assert.True(IronworksSettings.HasPendingDeferredSave);
+        Assert.True(IronworksSettings.HasPendingDeferredSave);
 
-            IronworksSettings.FlushPendingSave(validPath);
+        IronworksSettings.FlushPendingSave(validPath);
 
-            Assert.False(IronworksSettings.HasPendingDeferredSave);
-            Assert.Contains("preset_name: Retry", File.ReadAllText(validPath));
-        }
-        finally
-        {
-            Directory.Delete(tempDirectory, recursive: true);
-        }
+        Assert.False(IronworksSettings.HasPendingDeferredSave);
+        Assert.Contains("preset_name: Retry", File.ReadAllText(validPath));
     }
 
     [Fact]

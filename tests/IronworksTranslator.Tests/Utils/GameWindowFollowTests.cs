@@ -5,21 +5,28 @@ namespace IronworksTranslator.Tests.Utils;
 
 public class GameWindowFollowTests
 {
-    [Theory]
-    [InlineData(true, true, false, 10, "Restore")]
-    [InlineData(true, true, false, 20, "Restore")]
-    [InlineData(true, true, false, 30, "Minimize")]
-    [InlineData(true, true, false, 0, "Keep")]
-    [InlineData(true, true, true, 0, "Minimize")]
-    [InlineData(true, true, true, 30, "Minimize")]
-    [InlineData(true, true, true, 20, "Restore")]
-    [InlineData(false, true, false, 30, "Restore")]
-    [InlineData(true, false, false, 30, "Restore")]
-    public void FocusTransitions_ChooseExpectedAction(
-        bool enabled, bool gameAvailable, bool minimized, int foreground, string expected)
+    [Fact]
+    public void FocusTransitions_ChooseExpectedAction()
     {
-        Assert.Equal(expected, GameWindowFollowPolicy.Decide(
-            enabled, gameAvailable, minimized, foreground, 10, 20).ToString());
+        (bool Enabled, bool GameAvailable, bool Minimized, int Foreground, GameWindowFollowAction Expected)[] cases =
+        [
+            (true, true, false, 10, GameWindowFollowAction.Restore),
+            (true, true, false, 20, GameWindowFollowAction.Restore),
+            (true, true, false, 30, GameWindowFollowAction.Minimize),
+            (true, true, false, 0, GameWindowFollowAction.Keep),
+            (true, true, true, 0, GameWindowFollowAction.Minimize),
+            (true, true, true, 30, GameWindowFollowAction.Minimize),
+            (true, true, true, 20, GameWindowFollowAction.Restore),
+            (false, true, false, 30, GameWindowFollowAction.Restore),
+            (true, false, false, 30, GameWindowFollowAction.Restore),
+        ];
+
+        foreach (var (enabled, gameAvailable, minimized, foreground, expected) in cases)
+        {
+            Assert.Equal(
+                expected,
+                GameWindowFollowPolicy.Decide(enabled, gameAvailable, minimized, foreground, 10, 20));
+        }
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Net;
+using IronworksTranslator.Tests.TestSupport;
 using IronworksTranslator.Utils.Cloudflare;
 
 namespace IronworksTranslator.Tests.Utils;
@@ -20,7 +21,7 @@ public class CloudflareWorkerHttpClientTests
         };
         response.Headers.Add("CF-RAY", "test-ray");
         response.Content.Headers.ContentType = new("text/html");
-        var client = new CloudflareWorkerHttpClient(new HttpClient(new StubHttpMessageHandler(response)));
+        var client = new CloudflareWorkerHttpClient(new HttpClient(new DelegateHttpMessageHandler(response)));
 
         var exception = await Assert.ThrowsAsync<CloudflareWorkerException>(
             () => client.SendAsync(
@@ -38,7 +39,7 @@ public class CloudflareWorkerHttpClientTests
         {
             Content = new StringContent("plain error")
         };
-        var client = new CloudflareWorkerHttpClient(new HttpClient(new StubHttpMessageHandler(response)));
+        var client = new CloudflareWorkerHttpClient(new HttpClient(new DelegateHttpMessageHandler(response)));
 
         var result = await client.SendAsync(
             new HttpRequestMessage(HttpMethod.Get, "https://example.test"),
@@ -56,22 +57,12 @@ public class CloudflareWorkerHttpClientTests
         };
         response.Headers.Add("CF-RAY", "test-ray");
         response.Content.Headers.ContentType = new("text/html");
-        var client = new CloudflareWorkerHttpClient(new HttpClient(new StubHttpMessageHandler(response)));
+        var client = new CloudflareWorkerHttpClient(new HttpClient(new DelegateHttpMessageHandler(response)));
 
         var result = await client.SendAsync(
             new HttpRequestMessage(HttpMethod.Get, "https://example.test"),
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadGateway, result.StatusCode);
-    }
-
-    private sealed class StubHttpMessageHandler(HttpResponseMessage response) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            return Task.FromResult(response);
-        }
     }
 }

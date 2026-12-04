@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\IronworksTranslator\IronworksTranslator.csproj" />
+    <ProjectReference Include="..\..\tools\IronworksLogDecryptor\IronworksLogDecryptor.csproj" />
   </ItemGroup>
 
   <ItemGroup>

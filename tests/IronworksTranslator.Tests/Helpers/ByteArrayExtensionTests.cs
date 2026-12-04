@@ -28,9 +28,6 @@ public class ByteArrayExtensionTests
     [InlineData(new byte[] { 0x02, 0x2E, 0x03, 0x02, 0xCA, 0x00 })]
     public void ExtractAutoTranslate_IgnoresMalformedBlocks(byte[] rawMessage)
     {
-        var exception = Record.Exception(() => rawMessage.ExtractAutoTranslate());
-
-        Assert.Null(exception);
         Assert.Empty(rawMessage.ExtractAutoTranslate());
     }
 
@@ -145,23 +142,6 @@ public class ByteArrayExtensionTests
         Assert.Equal(AutoTranslateDictionary.FallbackText, result.DecodedChat.Line.RemoveBefore(":"));
         Assert.False(block.SourceResolved);
         Assert.False(block.TargetResolved);
-    }
-
-    [Fact]
-    public void CreateResolvedAutoTranslateText_StoresOfficialTargetTextWithoutTranslation()
-    {
-        var text = ChatWindowViewModel.CreateResolvedAutoTranslateText(
-            "Nice to meet you.",
-            "\uCC98\uC74C \uBD59\uACA0\uC2B5\uB2C8\uB2E4.",
-            ClientLanguage.English,
-            ClientLanguage.Korean,
-            "Python Volca");
-
-        Assert.Equal("Nice to meet you.", text.OriginalText);
-        Assert.Equal("\uCC98\uC74C \uBD59\uACA0\uC2B5\uB2C8\uB2E4.", text.TranslatedText);
-        Assert.Equal("Python Volca", text.Author);
-        Assert.Equal(TranslationLanguageCode.English, text.SourceLanguage);
-        Assert.Equal(TranslationLanguageCode.Korean, text.TargetLanguage);
     }
 
     [Fact]

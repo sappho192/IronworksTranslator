@@ -140,24 +140,12 @@ namespace IronworksTranslator.Services
                 return;
             }
 
-            var sizeResolver = getInstalledBytes ?? GetInstalledFileBytes;
+            var sizeResolver = getInstalledBytes ?? MiLMMTModelStorageService.GetInstalledFileBytes;
             var totalBytes = remainingLegacy.Sum(sizeResolver);
             if (await confirmLegacyCleanup(remainingLegacy, totalBytes))
             {
                 await deleteLegacyProfiles(remainingLegacy);
             }
-        }
-
-        internal static Task DeleteModelFileAsync(
-            LocalModelProfile profile,
-            Func<string, Task> unloadIfLoadedAsync)
-        {
-            return MiLMMTModelStorageService.DeleteModelFileAsync(profile, unloadIfLoadedAsync);
-        }
-
-        internal static long GetInstalledFileBytes(LocalModelProfile profile)
-        {
-            return MiLMMTModelStorageService.GetInstalledFileBytes(profile);
         }
     }
 }

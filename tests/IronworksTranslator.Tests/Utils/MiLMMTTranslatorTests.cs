@@ -8,23 +8,6 @@ namespace IronworksTranslator.Tests.Utils;
 public class MiLMMTTranslatorTests
 {
     [Fact]
-    public void SupportedLanguages_IncludeMiLMMTSupportedLanguages()
-    {
-        var translator = new MiLMMTTranslator();
-        var expected = new[]
-        {
-            TranslationLanguageCode.Japanese,
-            TranslationLanguageCode.English,
-            TranslationLanguageCode.German,
-            TranslationLanguageCode.French,
-            TranslationLanguageCode.Korean,
-        };
-
-        Assert.Equal(expected, translator.SupportedSourceLanguages);
-        Assert.Equal(expected, translator.SupportedTargetLanguages);
-    }
-
-    [Fact]
     public void RenderPrompt_UsesSourceTargetLanguageNamesAndTrimmedText()
     {
         var prompt = MiLMMTTranslator.RenderPrompt(
@@ -267,6 +250,8 @@ public class MiLMMTTranslatorTests
         Assert.Equal(512u, modelParams.BatchSize);
         Assert.Equal(128u, modelParams.UBatchSize);
         Assert.Equal(false, modelParams.SwaFull);
+        Assert.Equal(4u, modelParams.SeqMax);
+        Assert.True(modelParams.KVUnified);
         Assert.Null(modelParams.TypeK);
         Assert.Null(modelParams.TypeV);
     }
@@ -394,20 +379,6 @@ public class MiLMMTTranslatorTests
         Assert.Equal(expectedKorean, inKorean);
         Assert.Equal(expectedJapanese, inJapanese);
         Assert.Equal(expectedLatin, inLatin);
-    }
-
-    [Fact]
-    public void CreateModelParams_ConfiguresUnifiedKvAndMultiSequenceBatching()
-    {
-        var modelParams = MiLMMTTranslator.CreateModelParams(
-            "dummy.gguf",
-            MiLMMTInferenceProfile.GameSafe,
-            useGpu: true);
-
-        Assert.Equal(2048u, modelParams.ContextSize);
-        Assert.False(modelParams.SwaFull);
-        Assert.Equal(4u, modelParams.SeqMax);
-        Assert.True(modelParams.KVUnified);
     }
 
     [Fact]

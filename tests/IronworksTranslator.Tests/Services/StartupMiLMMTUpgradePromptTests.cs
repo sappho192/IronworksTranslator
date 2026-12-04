@@ -1,6 +1,7 @@
 using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Services;
+using IronworksTranslator.Tests.TestSupport;
 using System.IO;
 
 namespace IronworksTranslator.Tests.Services;
@@ -183,47 +184,36 @@ public class StartupMiLMMTUpgradePromptTests
     [Fact]
     public async Task DeleteModelFileAsync_UnloadsBeforeDeletingFileAndTempFileAndEmptyDirectory()
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), $"iw-anyder-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempRoot);
+        using var tempDir = new TempDirectoryScope("iw-anyder-test");
 
-        try
-        {
-            var profile = new LocalModelProfile(
-                Id: "test-profile",
-                DisplayName: "Test Model",
-                DirectoryName: tempRoot,
-                Repository: "test/repo",
-                FileName: "model.gguf",
-                FileSize: 4,
-                Sha256: "0000",
-                EstimatedMemoryGb: 1.0,
-                SupportedLanguages: [TranslationLanguageCode.Korean],
-                NoteKey: "note");
+        var profile = new LocalModelProfile(
+            Id: "test-profile",
+            DisplayName: "Test Model",
+            DirectoryName: tempDir.Path,
+            Repository: "test/repo",
+            FileName: "model.gguf",
+            FileSize: 4,
+            Sha256: "0000",
+            EstimatedMemoryGb: 1.0,
+            SupportedLanguages: [TranslationLanguageCode.Korean],
+            NoteKey: "note");
 
-            File.WriteAllText(profile.FilePath, "data");
-            File.WriteAllText($"{profile.FilePath}.download", "part");
+        File.WriteAllText(profile.FilePath, "data");
+        File.WriteAllText($"{profile.FilePath}.download", "part");
 
-            var events = new List<string>();
-            await StartupMiLMMTUpgradePrompt.DeleteModelFileAsync(
-                profile,
-                path =>
-                {
-                    Assert.True(File.Exists(path));
-                    events.Add($"unload:{path}");
-                    return Task.CompletedTask;
-                });
-
-            Assert.Equal([$"unload:{profile.FilePath}"], events);
-            Assert.False(File.Exists(profile.FilePath));
-            Assert.False(File.Exists($"{profile.FilePath}.download"));
-            Assert.False(Directory.Exists(tempRoot));
-        }
-        finally
-        {
-            if (Directory.Exists(tempRoot))
+        var events = new List<string>();
+        await MiLMMTModelStorageService.DeleteModelFileAsync(
+            profile,
+            path =>
             {
-                Directory.Delete(tempRoot, recursive: true);
-            }
-        }
+                Assert.True(File.Exists(path));
+                events.Add($"unload:{path}");
+                return Task.CompletedTask;
+            });
+
+        Assert.Equal([$"unload:{profile.FilePath}"], events);
+        Assert.False(File.Exists(profile.FilePath));
+        Assert.False(File.Exists($"{profile.FilePath}.download"));
+        Assert.False(Directory.Exists(tempDir.Path));
     }
 }

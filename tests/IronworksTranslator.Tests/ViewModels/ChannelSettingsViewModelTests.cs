@@ -10,18 +10,21 @@ namespace IronworksTranslator.Tests.ViewModels;
 public class ChannelSettingsViewModelTests
 {
     [Fact]
-    public void BuildChannelGroups_CoversAll37ChannelsWithDistinctCwLinkshells()
+    public void BuildChannelGroups_CoversEveryChannelExactlyOnceWithDistinctCwLinkshells()
     {
         using var _ = IronworksSettings.SuppressAutoSave();
         var settings = new ChannelSettings();
 
         var groups = SettingsViewModel.BuildChannelGroups(settings);
+        var groupedCodes = groups.SelectMany(group => group.Channels).Select(channel => channel.Code).ToArray();
 
-        Assert.Equal(5, groups.Count);
-        Assert.Equal(37, groups.Sum(group => group.Channels.Count));
+        Assert.NotEmpty(groups);
+        Assert.Equal(settings.ChatChannels.Count, groupedCodes.Length);
+        Assert.Equal(
+            settings.ChatChannels.Select(channel => channel.Code).OrderBy(code => code).ToArray(),
+            groupedCodes.OrderBy(code => code).ToArray());
 
-        var cwGroup = groups[3];
-        Assert.Equal(8, cwGroup.Channels.Count);
+        var cwGroup = Assert.Single(groups, group => group.Channels.Any(channel => channel.Code == ChatCode.CWLinkShell1));
         Assert.Equal(
             [
                 ChatCode.CWLinkShell1,

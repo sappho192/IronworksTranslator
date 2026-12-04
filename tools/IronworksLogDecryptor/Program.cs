@@ -9,13 +9,9 @@
 //
 //   The passphrase can also be typed interactively when IRONWORKS_LOG_KEY_PASSPHRASE is not set.
 
+using IronworksLogDecryptor;
 using System.Security.Cryptography;
 using System.Text;
-
-const int TagSizeBytes = 16;
-const string Magic = "IWLOG2";
-const byte FormatVersion = 2;
-const string Algorithm = "RSA-OAEP-SHA256+A256GCM";
 
 try
 {
@@ -65,95 +61,8 @@ static void DecryptLog(Options options)
 
     using var rsa = LoadPrivateKey(options.PrivateKeyPath);
     using var input = File.OpenRead(options.InputPath);
-    using var reader = new BinaryReader(input, Encoding.UTF8, leaveOpen: true);
     using var output = new StreamWriter(options.OutputPath, append: false, Encoding.UTF8);
-
-    ReadHeader(reader, rsa, out var key);
-
-    try
-    {
-        while (input.Position < input.Length)
-        {
-            ReadFrame(reader, key, output);
-        }
-    }
-    finally
-    {
-        CryptographicOperations.ZeroMemory(key);
-    }
-}
-
-static void ReadHeader(BinaryReader reader, RSA rsa, out byte[] key)
-{
-    var magic = Encoding.ASCII.GetString(ReadExact(reader, Magic.Length, "log header magic"));
-    if (magic != Magic)
-    {
-        throw new InvalidDataException($"Unsupported encrypted log format. Expected {Magic}.");
-    }
-
-    var version = reader.ReadByte();
-    if (version != FormatVersion)
-    {
-        throw new InvalidDataException($"Unsupported encrypted log version: {version}");
-    }
-
-    _ = ReadShortString(reader, "key id");
-    var algorithm = ReadShortString(reader, "algorithm");
-    if (algorithm != Algorithm)
-    {
-        throw new InvalidDataException($"Unsupported encrypted log algorithm: {algorithm}");
-    }
-
-    var encryptedKeyLength = reader.ReadUInt16();
-    var encryptedKey = ReadExact(reader, encryptedKeyLength, "encrypted session key");
-    key = rsa.Decrypt(encryptedKey, RSAEncryptionPadding.OaepSHA256);
-}
-
-static void ReadFrame(BinaryReader reader, byte[] key, StreamWriter output)
-{
-    _ = reader.ReadUInt64();
-    var nonce = ReadExact(reader, 12, "frame nonce");
-    var ciphertextLength = reader.ReadInt32();
-    if (ciphertextLength < 0)
-    {
-        throw new InvalidDataException($"Invalid ciphertext length: {ciphertextLength}");
-    }
-
-    var ciphertext = ReadExact(reader, ciphertextLength, "frame ciphertext");
-    var tag = ReadExact(reader, TagSizeBytes, "frame authentication tag");
-    var plaintext = new byte[ciphertext.Length];
-
-    try
-    {
-        using var aes = new AesGcm(key, TagSizeBytes);
-        aes.Decrypt(nonce, ciphertext, tag, plaintext);
-        output.Write(Encoding.UTF8.GetString(plaintext));
-    }
-    catch (CryptographicException ex)
-    {
-        throw new CryptographicException("Failed to decrypt a log frame. The file may be corrupted or tampered with.", ex);
-    }
-    finally
-    {
-        CryptographicOperations.ZeroMemory(plaintext);
-    }
-}
-
-static string ReadShortString(BinaryReader reader, string fieldName)
-{
-    var length = reader.ReadByte();
-    return Encoding.UTF8.GetString(ReadExact(reader, length, fieldName));
-}
-
-static byte[] ReadExact(BinaryReader reader, int length, string fieldName)
-{
-    var bytes = reader.ReadBytes(length);
-    if (bytes.Length != length)
-    {
-        throw new EndOfStreamException($"Unexpected end of file while reading {fieldName}.");
-    }
-
-    return bytes;
+    IwlogDecryptor.DecryptStream(input, rsa, output);
 }
 
 static RSA LoadPrivateKey(string privateKeyPath)

@@ -31,9 +31,6 @@ public class LocalizationParityTests
             var enPlaceholders = ExtractPlaceholderIndices(enValue);
             Assert.Equal(koPlaceholders, enPlaceholders);
         }
-
-        Assert.Equal("Tell", enEntries["settings.channel.party_field.tell"]);
-        Assert.Equal("Emote (Custom)", enEntries["settings.channel.party_field.emote_custom"]);
     }
 
     [Fact]

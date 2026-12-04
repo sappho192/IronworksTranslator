@@ -1,5 +1,6 @@
 using IronworksTranslator.Models.Cloudflare;
 using IronworksTranslator.Models.Enums;
+using IronworksTranslator.Tests.TestSupport;
 using IronworksTranslator.Utils.Cloudflare;
 using IronworksTranslator.Utils.Translator;
 using System.Net;
@@ -273,16 +274,5 @@ public class BiggsWorkerTests
             draftEdited: true,
             glossaryTerms: [new BiggsGlossaryTerm { Source = "暁の血盟", Target = "새벽의 혈맹" }],
             comment: "테스트");
-    }
-
-    private sealed class DelegateHttpMessageHandler(
-        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            return handler(request, cancellationToken);
-        }
     }
 }
