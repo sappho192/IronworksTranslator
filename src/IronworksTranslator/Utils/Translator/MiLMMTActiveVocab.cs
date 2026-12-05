@@ -304,7 +304,10 @@ namespace IronworksTranslator.Utils.Translator
                     || (cp >= 0xFE00 && cp <= 0xFE0F)
                     || cp == 0x200D
                     || cp == 0x20E3
+                    || cp == 0x309E // hiragana voiced iteration mark used in kaomoji (^^ゞ
                     || cp == 0x30FB // katakana middle dot used heavily in kaomoji (´・ω・｀)
+                    || cp == 0x30FE // katakana voiced iteration mark used in kaomoji ヾ(＾∇＾)
+                    || cp == 0xFF89 // halfwidth katakana NO waving hand in kaomoji ( ･ω･)ﾉ
                     || cp == 0xFF9E // halfwidth voiced sound mark
                     || cp == 0xFF9F // halfwidth semi-voiced mark (ﾟ∀ﾟ)
                     || (cp >= 0x0250 && cp <= 0x02AF); // IPA extensions used in kaomoji (ʕ•ᴥ•ʔ)
