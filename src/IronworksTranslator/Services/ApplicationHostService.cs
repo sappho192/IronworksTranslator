@@ -164,6 +164,17 @@ namespace IronworksTranslator.Services
             }
 
             await HandleActivationAsync();
+
+            var translatorSettings = IronworksSettings.Instance.TranslatorSettings;
+            var activeEngine = translatorSettings.TranslatorEngine;
+            var clientLanguage = translatorSettings.ClientLanguage;
+            _ = Task.Run(
+                () => StartupTranslatorWarmup.RunAsync(
+                    _serviceProvider,
+                    activeEngine,
+                    clientLanguage,
+                    stoppingToken),
+                stoppingToken);
         }
 
         /// <summary>
