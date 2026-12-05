@@ -81,6 +81,7 @@ DATAMINING_SHEETS: tuple[SheetSpec, ...] = (
     SheetSpec("Trait.csv", "Name", 1, "trait", True, min_ja_len=2, min_latin_len=4),
     SheetSpec("MainCommand.csv", "Name", 1, "ui_command", True, min_ja_len=2, min_latin_len=4),
     SheetSpec("GeneralAction.csv", "Name", 1, "general_action", True, min_ja_len=2, min_latin_len=4),
+    SheetSpec("GatheringPointName.csv", "Singular", 1, "gathering_point", True, min_ja_len=2, min_latin_len=4),
     SheetSpec("Weather.csv", "Name", 1, "weather", True, min_ja_len=2, min_latin_len=4),
     # Tier 3: Official UI & auto-translate completion phrases
     SheetSpec("Completion.csv", "Text", 3, "completion", True, max_source_len=36, max_target_len=36, min_ja_len=2, min_latin_len=4),
@@ -165,6 +166,7 @@ RE_REVERSE_NOISY_TARGET = re.compile(r"(?:コンテンツ名は|「[^」]+」)")
 LATIN_NOISY_SINGLE_WORD_CATEGORIES = frozenset({
     "addon_ui",
     "completion",
+    "gathering_point",
     "status",
     "trait",
     "ui_command",
@@ -1283,7 +1285,7 @@ def collapse_same_origin_homonyms(
     """
     grouped: dict[tuple[str, int, str, str], list[TermEntry]] = defaultdict(list)
     for entry in entries:
-        key_src = entry.source.casefold() if not entry.pair.startswith("Japanese->") else entry.source
+        key_src = entry.source.casefold() if not entry.pair.startswith(("Japanese->", "Korean->")) else entry.source
         grouped[(entry.pair, entry.tier, entry.origin, key_src)].append(entry)
 
     resolved: list[TermEntry] = []
@@ -1315,7 +1317,7 @@ def merge_entries(
 
     for entry in cleaned_entries:
         # Case-insensitive key for Latin sources, exact for Japanese/Korean
-        key_src = entry.source.casefold() if not entry.pair.startswith("Japanese->") else entry.source
+        key_src = entry.source.casefold() if not entry.pair.startswith(("Japanese->", "Korean->")) else entry.source
         key = (entry.pair, key_src)
         existing = winners.get(key)
         if existing is None:
@@ -1401,8 +1403,14 @@ def build_reverse_entries(
             drop_counts["reverse:noisy_target"] += 1
             continue
 
-        # Allow 2-char Korean sources only for high-precision core FFXIV categories or curated Tier 0/2 terms.
-        if entry.tier in (0, 2) or entry.category in REVERSE_CORE_CATEGORIES:
+        if entry.category == "chat_slang":
+            drop_counts["reverse:excluded_category:chat_slang"] += 1
+            continue
+
+        # Require >=3 chars for place_name/duty so 2-char architectural nouns ('광장', '지하', '침대') do not hijack prose.
+        if entry.category in ("place_name", "duty"):
+            min_ko_len = 3
+        elif entry.tier in (0, 2) or entry.category in REVERSE_CORE_CATEGORIES:
             min_ko_len = 2
         elif entry.category in REVERSE_EXTENDED_CATEGORIES:
             min_ko_len = 3

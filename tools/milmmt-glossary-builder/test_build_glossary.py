@@ -182,11 +182,25 @@ class BuildGlossaryTests(unittest.TestCase):
     def test_community_curated_json_has_no_duplicates_or_banned_noise(self):
         curated_path = Path(__file__).parent / "community_curated.json"
         entries = extract_curated_community_json(curated_path)
-        self.assertGreaterEqual(len(entries), 200)
-        sources = [e.source for e in entries]
-        self.assertEqual(len(sources), len(set(sources)), "Duplicate sources found in community_curated.json")
-        banned = {"捨てる", "落ちる", "ドマ式麻雀", "D1", "D2", "H1", "H2", "IN", "EW", "様子見"}
-        self.assertTrue(banned.isdisjoint(sources))
+        self.assertGreaterEqual(len(entries), 450)
+        pair_keys = [
+            (e.pair, e.source.casefold() if not e.pair.startswith(("Japanese->", "Korean->")) else e.source)
+            for e in entries
+        ]
+        self.assertEqual(len(pair_keys), len(set(pair_keys)), "Duplicate (pair, source) found in community_curated.json")
+        by_pair = {}
+        for e in entries:
+            by_pair.setdefault(e.pair, []).append(e.source)
+        self.assertGreaterEqual(len(by_pair.get("Japanese->Korean", [])), 315)
+        self.assertGreaterEqual(len(by_pair.get("English->Korean", [])), 80)
+        self.assertGreaterEqual(len(by_pair.get("Korean->English", [])), 80)
+        self.assertGreaterEqual(len(by_pair.get("Korean->Japanese", [])), 80)
+
+        banned_ja = {"捨てる", "落ちる", "ドマ式麻雀", "D1", "D2", "H1", "H2", "IN", "EW", "様子見"}
+        self.assertTrue(banned_ja.isdisjoint(set(by_pair["Japanese->Korean"])))
+        banned_en_prose = {"salt", "farm", "wipe", "spread", "stack", "clear", "pull", "greed", "rescue", "provoke", "cure", "prog", "mit"}
+        en_lower = {s.casefold() for s in by_pair["English->Korean"]}
+        self.assertTrue(banned_en_prose.isdisjoint(en_lower))
 
     def test_korean_style_classifier_all_8_registers(self):
         self.assertEqual(classify_korean_sentence_style("북녘 땅은 잠시 평안을 얻었습니다."), "하십시오체")
@@ -230,6 +244,8 @@ class BuildGlossaryTests(unittest.TestCase):
             TermEntry("Japanese->Korean", "戻る", "돌아가기", 3, "datamining:Addon.csv", "addon_ui", True),
             TermEntry("Japanese->Korean", "秘策", "비책", 1, "datamining:Status.csv", "status", True),
             TermEntry("Japanese->Korean", "霊薬", "환상약", 1, "datamining:Status.csv", "status", True),
+            TermEntry("Japanese->Korean", "どまい", "괜찮아요", 2, "community_curated:chat_slang", "chat_slang", True),
+            TermEntry("English->Korean", "Ramshackle Square", "광장", 1, "datamining:PlaceName.csv", "place_name", True),
         ]
         winners, _ = merge_entries(entries)
         drops: Counter[str] = Counter()
@@ -240,9 +256,11 @@ class BuildGlossaryTests(unittest.TestCase):
         self.assertEqual(got[("Korean->Japanese", "성도산 사원")], "星導山寺院")
         self.assertEqual(got[("Korean->English", "마과학 연구소")], "Aetherochemical Research Facility")
         self.assertEqual(got[("Korean->Japanese", "무도가")], "踊り子")
-        # 3-char status kept, 2-char status dropped, generic Korean stopwords & weather/addon_ui excluded
+        # 3-char status kept, 2-char status/place_name dropped, chat_slang & generic Korean stopwords excluded
         self.assertEqual(got[("Korean->Japanese", "환상약")], "霊薬")
         self.assertNotIn(("Korean->Japanese", "비책"), got)
+        self.assertNotIn(("Korean->Japanese", "괜찮아요"), got)
+        self.assertNotIn(("Korean->English", "광장"), got)
         self.assertNotIn(("Korean->English", "환영"), got)
         self.assertNotIn(("Korean->English", "쾌청"), got)
         self.assertNotIn(("Korean->Japanese", "돌아가기"), got)
