@@ -770,20 +770,21 @@ def export_datasets(
             "glossary_terms": item["confirmed_glossary_terms"],
         }
 
-    # 4. cpo_user.jsonl (separate dedup key including model_sha256 so Papago never hides MiLMMT)
-    cpo_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    # 4. cpo_user.jsonl (separate dedup key including engine + model_sha256 so Papago never hides local models)
+    local_model_engines = {"MiLMMT", "Anyder"}
+    cpo_by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
     for item in merged:
         if item["split"] != "train" or not item["final_translation"]:
             continue
         if is_reference_only_candidate(item):
             continue
-        if item["engine"] != "MiLMMT":
+        if item["engine"] not in local_model_engines:
             continue
         if normalize_text(item["final_translation"]) == normalize_text(item["original_translation"]):
             continue
         if item["id"] in eval_ids or item["source_hash"] in eval_hashes:
             continue
-        dedup_key = (str(item.get("model_sha256") or "unknown"), item["source_hash"])
+        dedup_key = (item["engine"], str(item.get("model_sha256") or "unknown"), item["source_hash"])
         cpo_by_key[dedup_key] = {
             "id": item["id"],
             "source_hash": item["source_hash"],
@@ -794,6 +795,7 @@ def export_datasets(
             "source_text": item["source_text"],
             "chosen": item["final_translation"],
             "rejected": item["original_translation"],
+            "engine": item["engine"],
             "model_id": item.get("model_id"),
             "model_sha256": item.get("model_sha256"),
             "failure_tags": item["failure_tags"],

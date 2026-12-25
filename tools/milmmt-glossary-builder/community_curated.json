@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-04.1",
+  "version": "2026-12-26.1",
   "policy": "Global-server (JP/EN) transliteration and player terminology preferred for global-server communication; KR official alternatives are recorded in 'kr_official' when they diverge. Excludes encyclopedia explanations, generic Japanese words, unprompted politeness, and position codes (D1-D4, H1-H2).",
   "pairs": {
     "Japanese->Korean": [
@@ -1676,6 +1676,11 @@
         "source": "マレフィジャ",
         "target": "말레피쟈",
         "category": "spell_core"
+      },
+      {
+        "source": "断罪党",
+        "target": "단죄당",
+        "category": "lore_proper"
       }
     ],
     "English->Korean": [
@@ -1837,6 +1842,11 @@
       {
         "source": "Uplanders",
         "target": "상층민",
+        "category": "lore_proper"
+      },
+      {
+        "source": "Bloody Executioners",
+        "target": "단죄당",
         "category": "lore_proper"
       },
       {

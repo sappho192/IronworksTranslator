@@ -201,6 +201,32 @@ class CurateReportsTests(unittest.TestCase):
         self.assertEqual(override_sources, {"踊り子", "レストエリア", "マキシポーション"})
         self.assertEqual(res["summary"]["eval_train_overlap"], 0)
 
+    def test_export_includes_anyder_reports_in_cpo(self):
+        r_anyder = make_report(
+            id="66666666-6666-4666-8666-666666666666",
+            engine="Anyder",
+            model_id="anyder-e4b-v0.1-q6_k.gguf",
+            model_sha256="sha_anyder",
+            source_text="……ヒック。",
+            original_translation="……히크.",
+            suggested_translation="……딸꾹.",
+        )
+        curated = {
+            r_anyder["id"]: {
+                "id": r_anyder["id"],
+                "review_status": "approved",
+                "curated_translation": None,
+                "split": "train",
+                "failure_tags": ["mistranslation"],
+                "confirmed_glossary_terms": [],
+                "reviewed_at": "2026-12-26T00:00:00Z",
+            }
+        }
+        res = export_datasets([r_anyder], curated, version="2026-12-26.1")
+        self.assertEqual(len(res["cpo_user"]), 1)
+        self.assertEqual(res["cpo_user"][0]["id"], r_anyder["id"])
+        self.assertEqual(res["cpo_user"][0]["engine"], "Anyder")
+
     def test_build_sync_sql_validates_uuid_and_only_emits_changes(self):
         r1 = make_report(id="11111111-1111-4111-8111-111111111111", review_status="pending")
         r2 = make_report(id="22222222-2222-4222-8222-222222222222", review_status="approved")
