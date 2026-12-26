@@ -112,7 +112,7 @@ namespace IronworksTranslator.ViewModels.Windows
             _ = Task.Run(() => ProcessPendingChatsAsync(chat));
         }
 
-        private static async Task InvokeOnUiThreadAsync(Action action)
+        internal static async Task InvokeOnUiThreadAsync(Action action)
         {
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null || dispatcher.HasShutdownStarted)
@@ -219,11 +219,7 @@ namespace IronworksTranslator.ViewModels.Windows
         private async Task ProcessChatBatchAsync(IReadOnlyList<ChatLogItem> chats, TranslatorEngine engine)
         {
             var prepared = new List<PreparedChatItem>(chats.Count);
-            var batchRequests = new List<TranslationBatchRequest>(chats.Count);
-            var requestItemIndices = new List<int>(chats.Count);
             var targetLanguage = IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-            var targetCode = (TranslationLanguageCode)targetLanguage;
-            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
 
             // Each chat is isolated like ProcessSingleChatAsync: one failing item must not drop the rest of the burst.
             for (var i = 0; i < chats.Count; i++)
@@ -244,46 +240,13 @@ namespace IronworksTranslator.ViewModels.Windows
                     continue;
                 }
 
-                var preparedIndex = prepared.Count;
                 prepared.Add(item);
-
-                if (item.NeedsTranslation)
-                {
-                    requestItemIndices.Add(preparedIndex);
-                    batchRequests.Add(new TranslationBatchRequest(
-                        item.Text.OriginalText,
-                        (TranslationLanguageCode)item.SourceLanguage,
-                        targetCode,
-                        item.Text.TranslationKind,
-                        item.Text.TranslationKind == MiLMMTTranslationKind.Dialogue ? item.Author : null));
-                }
             }
 
-            if (prepared.Count == 0)
-            {
-                return;
-            }
-
-            if (batchRequests.Count > 0)
-            {
-                try
-                {
-                    var translated = await _translationDispatcher
-                        .TranslateBatchAsync(batchRequests, engine, CancellationToken.None)
-                        .ConfigureAwait(false);
-                    for (var r = 0; r < requestItemIndices.Count && r < translated.Count; r++)
-                    {
-                        var item = prepared[requestItemIndices[r]];
-                        item.Text.TranslatedText = translated[r];
-                        PopulateTranslationMetadata(item.Text, engine, modelProfile);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // Show the burst untranslated instead of losing every message in it.
-                    Log.Error(ex, "Error while translating chat micro-batch ({Count} items); showing original text.", batchRequests.Count);
-                }
-            }
+            await TranslatePendingBatchAsync(
+                prepared.Where(item => item.NeedsTranslation).Select(item => item.Text),
+                engine, requests => _translationDispatcher.TranslateBatchAsync(requests, engine))
+                .ConfigureAwait(false);
 
             for (var i = 0; i < prepared.Count; i++)
             {
@@ -296,6 +259,35 @@ namespace IronworksTranslator.ViewModels.Windows
                 {
                     Log.Error(ex, "Error while displaying chat message from micro-batch");
                 }
+            }
+        }
+
+        internal static async Task TranslatePendingBatchAsync(
+            IEnumerable<TranslationText> pending, TranslatorEngine engine,
+            Func<IReadOnlyList<TranslationBatchRequest>, Task<IReadOnlyList<string>>> translate)
+        {
+            var items = pending.Where(text => TranslationDispatcher.ShouldDispatch(
+                engine, text.SourceLanguage, text.TargetLanguage)).ToArray();
+            if (items.Length == 0)
+                return;
+
+            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
+            var requests = items.Select(text => new TranslationBatchRequest(
+                text.OriginalText, text.SourceLanguage, text.TargetLanguage, text.TranslationKind,
+                text.OriginalSpeaker)).ToArray();
+            try
+            {
+                var translated = await translate(requests).ConfigureAwait(false);
+                for (var i = 0; i < items.Length && i < translated.Count; i++)
+                {
+                    items[i].TranslatedText = translated[i];
+                    PopulateTranslationMetadata(items[i], engine, modelProfile);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Show the burst untranslated instead of losing every message in it.
+                Log.Error(ex, "Error while translating chat micro-batch ({Count} items); showing original text.", items.Length);
             }
         }
 
@@ -382,7 +374,7 @@ namespace IronworksTranslator.ViewModels.Windows
                     text,
                     sourceLanguage,
                     IsDialogueWindowItem: false,
-                    NeedsTranslation: !ContainsNativeLanguage(emoteBody));
+                    NeedsTranslation: !IsTargetLanguageText(emoteBody, targetLanguage));
             }
 
             if (IsSystemMessage(code))
@@ -411,7 +403,7 @@ namespace IronworksTranslator.ViewModels.Windows
                     text,
                     channel.MajorLanguage,
                     IsDialogueWindowItem: false,
-                    NeedsTranslation: !ContainsNativeLanguage(sourceLine));
+                    NeedsTranslation: !IsTargetLanguageText(sourceLine, targetLanguage));
             }
 
             var decodedLine = FirstNonEmpty(decodedChat.Line, chat.Line);
@@ -445,7 +437,7 @@ namespace IronworksTranslator.ViewModels.Windows
                     text,
                     channel.MajorLanguage,
                     IsDialogueWindowItem: false,
-                    NeedsTranslation: !ContainsNativeLanguage(sentence));
+                    NeedsTranslation: !IsTargetLanguageText(sentence, targetLanguage));
             }
 
             if (IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod
@@ -477,7 +469,7 @@ namespace IronworksTranslator.ViewModels.Windows
                 dialogueText,
                 channel.MajorLanguage,
                 IsDialogueWindowItem: true,
-                NeedsTranslation: !ContainsNativeLanguage(sentence));
+                NeedsTranslation: !IsTargetLanguageText(sentence, targetLanguage));
         }
 
         private static TranslationText CreatePendingTranslationText(
@@ -710,7 +702,7 @@ namespace IronworksTranslator.ViewModels.Windows
             string sentence,
             ClientLanguage configuredSourceLanguage)
         {
-            if (configuredSourceLanguage != ClientLanguage.English &&
+            if (configuredSourceLanguage is ClientLanguage.Japanese or ClientLanguage.Korean &&
                 sentence.HasEnglish() &&
                 !sentence.HasJapanese() &&
                 !sentence.HasKorean())
@@ -807,22 +799,30 @@ namespace IronworksTranslator.ViewModels.Windows
                 TranslationKind = requestKind,
             };
 
-            if (!ContainsNativeLanguage(originalText))
+            if (!IsTargetLanguageText(originalText, (ClientLanguage)text.TargetLanguage))
             {
                 var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
                 var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
-                text.TranslatedText = await TranslateAsync(
-                    originalText,
-                    sourceLanguage,
-                    requestKind,
-                    cancellationToken,
-                    engine,
-                    speakerName: requestKind == MiLMMTTranslationKind.Dialogue ? author : null);
+                var request = new TranslationBatchRequest(originalText, text.SourceLanguage, text.TargetLanguage,
+                    requestKind, requestKind == MiLMMTTranslationKind.Dialogue ? author : null);
+                var result = await _translationDispatcher.TranslateWithSourceAsync(request, engine, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                PopulateTranslationMetadata(text, engine, modelProfile);
+                ApplyTranslationResult(text, result, engine, modelProfile);
             }
 
             return text;
+        }
+
+        internal static void ApplyTranslationResult(
+            TranslationText text, TranslationResult? result, TranslatorEngine engine, LocalModelProfile? profile)
+        {
+            if (result is not { } translated)
+                return;
+
+            text.TranslatedText = translated.Text;
+            text.HasKnownSourceLanguage = translated.SourceLanguage.HasValue;
+            text.SourceLanguage = translated.SourceLanguage ?? text.SourceLanguage;
+            PopulateTranslationMetadata(text, engine, profile);
         }
 
         internal static void PopulateTranslationMetadata(
@@ -893,8 +893,11 @@ namespace IronworksTranslator.ViewModels.Windows
         {
             ArgumentNullException.ThrowIfNull(translation);
 
-            return translation.TranslatedText is string translatedText
-                ? new DialogueEntry(DialogueKind.ChatLog, translation.Author, translatedText)
+            var body = string.IsNullOrWhiteSpace(translation.TranslatedText)
+                ? translation.OriginalText
+                : translation.TranslatedText;
+            return !string.IsNullOrWhiteSpace(body)
+                ? new DialogueEntry(DialogueKind.ChatLog, translation.Author, body)
                 : null;
         }
 
@@ -1152,20 +1155,29 @@ namespace IronworksTranslator.ViewModels.Windows
             }
         }
 
+        internal static TranslationBatchRequest CreateRetranslationRequest(TranslationText text) =>
+            new(text.OriginalText, text.SourceLanguage, text.TargetLanguage, MiLMMTTranslationKind.Manual);
+
         private async Task ReTranslateParagraphAsync(TranslationParagraph tParagraph, TranslatorEngine api)
         {
-            var tText = tParagraph.Text;
-            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(api);
-            string newMessage = await Task.Run(() => TranslateAsync(
-                tText.OriginalText,
-                (ClientLanguage)tText.SourceLanguage,
-                MiLMMTTranslationKind.Manual,
-                CancellationToken.None,
-                api)).ConfigureAwait(false);
-            tText.TranslatedText = newMessage;
-            PopulateTranslationMetadata(tText, api, modelProfile);
-            string translated = string.IsNullOrEmpty(tText.Author) ? newMessage : $"{tText.Author}: {newMessage}";
-            await InvokeOnUiThreadAsync(() => ReplaceTextInParagraph(tParagraph.Paragraph, translated));
+            var text = tParagraph.Text;
+            await RetranslateAsync(text, api,
+                request => _translationDispatcher.TranslateWithSourceAsync(request, api),
+                update => InvokeOnUiThreadAsync(() =>
+                {
+                    update();
+                    ReplaceTextInParagraph(tParagraph.Paragraph, GenerateTranslationText(text, text.Author ?? string.Empty));
+                }));
+        }
+
+        internal static async Task RetranslateAsync(TranslationText text, TranslatorEngine engine,
+            Func<TranslationBatchRequest, Task<TranslationResult?>> translate, Func<Action, Task> applyOnUi)
+        {
+            var request = CreateRetranslationRequest(text);
+            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
+            var result = await Task.Run(() => translate(request)).ConfigureAwait(false);
+            if (result != null)
+                await applyOnUi(() => ApplyTranslationResult(text, result, engine, modelProfile));
         }
 
         private async void DeepLRetranslate_Click(object sender, RoutedEventArgs e)
@@ -1220,15 +1232,27 @@ namespace IronworksTranslator.ViewModels.Windows
                 cancellationToken);
         }
 
-        private static bool ContainsNativeLanguage(string sentence)
+        internal static bool IsTargetLanguageText(string sentence, ClientLanguage target)
         {
-            return IronworksSettings.Instance.TranslatorSettings.ClientLanguage switch
+            // Latin letters alone cannot distinguish English, French and German.
+            if (target is not (ClientLanguage.Japanese or ClientLanguage.Korean))
+                return false;
+
+            var hasLetter = false;
+            foreach (var ch in sentence)
             {
-                ClientLanguage.Japanese => sentence.HasJapanese(),
-                ClientLanguage.Korean => sentence.HasKorean(),
-                ClientLanguage.English => sentence.HasEnglish(),
-                _ => false,
-            };
+                if (!char.IsLetter(ch))
+                    continue;
+
+                if (target == ClientLanguage.Japanese
+                    ? !StringExtension.IsJapaneseLetter(ch)
+                    : !StringExtension.IsKoreanLetter(ch))
+                    return false;
+
+                hasLetter = true;
+            }
+
+            return hasLetter;
         }
 
         public void ChangeChatFontSize(int fontSize)

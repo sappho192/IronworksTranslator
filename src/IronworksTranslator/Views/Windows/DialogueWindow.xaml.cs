@@ -5,6 +5,7 @@ using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Services;
 using IronworksTranslator.Services.FFXIV;
 using IronworksTranslator.ViewModels.Windows;
+using IronworksTranslator.ViewModels.Dialogs;
 using Serilog;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -143,6 +144,9 @@ namespace IronworksTranslator.Views.Windows
             _ = Task.Run(() => ProcessDialogueAsync(entry));
         }
 
+        internal static bool ShouldTranslateMemoryDialogue(DialogueTranslationMethod method, ChatChannel channel) =>
+            method == DialogueTranslationMethod.MemorySearch && channel.Show;
+
         private async Task ProcessDialogueAsync(DialogueEntry entry)
         {
             try
@@ -152,62 +156,21 @@ namespace IronworksTranslator.Views.Windows
                     return;
                 }
 
-                if (IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod == DialogueTranslationMethod.MemorySearch)
-                {
-                    var msg = FfxivTextSanitizer.SanitizeDialogueText(entry.Text);
-                    var speaker = FfxivTextSanitizer.SanitizeSpeaker(entry.Speaker);
-                    if (!msg.Equals(string.Empty))
+                var settings = IronworksSettings.Instance;
+                if (settings.TranslatorSettings is not { } translatorSettings)
+                    return;
+
+                var channel = settings.ChannelSettings.NpcDialog;
+                await DeliverMemoryDialogueAsync(
+                    channel, translatorSettings,
+                    () => TranslateMemoryDialogueAsync(entry, channel, translatorSettings),
+                    ChatWindowViewModel.InvokeOnUiThreadAsync,
+                    text =>
                     {
-                        var sourceLanguage =
-                            IronworksSettings.Instance.ChannelSettings.NpcDialog.MajorLanguage;
-                        var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
-                        var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
-                        var targetLanguage =
-                            (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-                        var translated = await TranslateAsync(msg, sourceLanguage, engine, speaker).ConfigureAwait(false);
-                        var translatedSpeaker = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
-                            speaker,
-                            (speakerName, _) => TranslateAsync(speakerName, sourceLanguage, engine),
-                            CancellationToken.None,
-                            ex => Log.Warning(
-                                ex,
-                                "Failed to translate dialogue speaker; using the original speaker."),
-                            speakerName => _glossaryService.TryResolveNpcName(
-                                    (TranslationLanguageCode)sourceLanguage,
-                                    targetLanguage,
-                                    speakerName,
-                                    out var officialName)
-                                    ? officialName
-                                    : null).ConfigureAwait(false);
-                        var displayText = DialogueTextFormatter.Format(
-                            translatedSpeaker,
-                            translated);
-
-                        var dialogueText = new TranslationText(
-                            msg,
-                            (TranslationLanguageCode)sourceLanguage,
-                            targetLanguage)
-                        {
-                            TranslatedText = translated,
-                            Author = translatedSpeaker,
-                            OriginalSpeaker = speaker,
-                            TranslationKind = MiLMMTTranslationKind.Dialogue,
-                        };
-                        ChatWindowViewModel.PopulateTranslationMetadata(dialogueText, engine, modelProfile);
-
-                        var dispatcher = Application.Current?.Dispatcher;
-                        if (dispatcher != null && !dispatcher.HasShutdownStarted && Volatile.Read(ref _disposed) == 0)
-                        {
-                            try
-                            {
-                                await dispatcher.InvokeAsync(() => AppendDialogueText(displayText, dialogueText));
-                            }
-                            catch (TaskCanceledException)
-                            {
-                            }
-                        }
-                    }
-                }
+                        if (Volatile.Read(ref _disposed) == 0)
+                            AppendDialogueText(DialogueTextFormatter.Format(
+                                text.Author, text.TranslatedText ?? text.OriginalText), text);
+                    });
             }
             catch (Exception ex)
             {
@@ -218,6 +181,67 @@ namespace IronworksTranslator.Views.Windows
                 // Always release the semaphore so next dialogue can be processed
                 _translationSemaphore.Release();
             }
+        }
+
+        internal static async Task DeliverMemoryDialogueAsync(
+            ChatChannel channel, TranslatorSettings settings,
+            Func<Task<TranslationText?>> translate, Func<Action, Task> invokeOnUi, Action<TranslationText> display)
+        {
+            if (!ShouldTranslateMemoryDialogue(settings.DialogueTranslationMethod, channel))
+                return;
+
+            var text = await translate().ConfigureAwait(false);
+            if (text == null)
+                return;
+
+            await invokeOnUi(() =>
+            {
+                // Settings can change during translation or while waiting for the UI thread.
+                if (ShouldTranslateMemoryDialogue(settings.DialogueTranslationMethod, channel))
+                    display(text);
+            });
+        }
+
+        private async Task<TranslationText?> TranslateMemoryDialogueAsync(
+            DialogueEntry entry, ChatChannel channel, TranslatorSettings settings)
+        {
+            var msg = FfxivTextSanitizer.SanitizeDialogueText(entry.Text);
+            if (msg.Length == 0)
+                return null;
+
+            var speaker = FfxivTextSanitizer.SanitizeSpeaker(entry.Speaker);
+            var sourceLanguage = channel.MajorLanguage;
+            var engine = settings.TranslatorEngine;
+            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
+            var targetLanguage = (TranslationLanguageCode)settings.ClientLanguage;
+            var request = new TranslationBatchRequest(msg, (TranslationLanguageCode)sourceLanguage,
+                targetLanguage, MiLMMTTranslationKind.Dialogue, speaker);
+            var result = await _translationDispatcher.TranslateWithSourceAsync(request, engine).ConfigureAwait(false);
+            var translatedSpeaker = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
+                speaker,
+                (speakerName, _) => TranslateAsync(speakerName, sourceLanguage, engine),
+                CancellationToken.None,
+                ex => Log.Warning(
+                    ex,
+                    "Failed to translate dialogue speaker; using the original speaker."),
+                speakerName => _glossaryService.TryResolveNpcName(
+                        (TranslationLanguageCode)sourceLanguage,
+                        targetLanguage,
+                        speakerName,
+                        out var officialName)
+                        ? officialName
+                        : null).ConfigureAwait(false);
+            var dialogueText = new TranslationText(
+                msg,
+                (TranslationLanguageCode)sourceLanguage,
+                targetLanguage)
+            {
+                Author = translatedSpeaker,
+                OriginalSpeaker = speaker,
+                TranslationKind = MiLMMTTranslationKind.Dialogue,
+            };
+            ChatWindowViewModel.ApplyTranslationResult(dialogueText, result, engine, modelProfile);
+            return dialogueText;
         }
 
         public void Dispose()
@@ -291,7 +315,7 @@ namespace IronworksTranslator.Views.Windows
                 ? tbDialogueTextBox.CaretIndex
                 : tbDialogueTextBox.GetCharacterIndexFromPoint(Mouse.GetPosition(tbDialogueTextBox), snapToText: true);
             _contextMenuTargetDialogue = ResolveDialogueAtIndex(charIndex);
-            if (_contextMenuTargetDialogue == null)
+            if (!TranslationReportViewModel.CanReport(_contextMenuTargetDialogue))
             {
                 e.Handled = true;
             }
