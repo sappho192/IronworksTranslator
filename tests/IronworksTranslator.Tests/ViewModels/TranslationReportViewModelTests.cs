@@ -77,6 +77,9 @@ public class TranslationReportViewModelTests
         var chatVm = CreateViewModel(chatText);
         chatVm.Comment = "어투가 부자연스러움";
 
+        Assert.True(chatVm.CanSubmit);
+        Assert.Equal("Anyder (anyder-e2b-v0.1.Q5_K_M.gguf)", chatVm.EngineDisplayLabel);
+
         var chatPayload = chatVm.BuildRequest("1.2.3", new DateTime(2026, 11, 25, 13, 0, 0, DateTimeKind.Utc));
 
         Assert.Equal(BiggsReportRequest.CurrentSchemaVersion, chatPayload.SchemaVersion);
@@ -85,6 +88,7 @@ public class TranslationReportViewModelTests
         Assert.Equal("Anyder", chatPayload.Engine);
         Assert.Equal("anyder-e2b-v0.1.Q5_K_M.gguf", chatPayload.ModelId);
         Assert.Equal("abc123", chatPayload.ModelSha256);
+        Assert.Equal("어투가 부자연스러움", chatPayload.Comment);
 
         var dialogueText = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)
         {
@@ -98,6 +102,8 @@ public class TranslationReportViewModelTests
         var dialogueVm = CreateViewModel(dialogueText);
         dialogueVm.GlossaryHintText = "暁の血盟 -> 새벽의 혈맹";
 
+        Assert.True(dialogueVm.CanSubmit);
+
         var dialoguePayload = dialogueVm.BuildRequest("1.2.3");
 
         Assert.True(dialogueVm.HasNpcSpeaker);
@@ -110,13 +116,21 @@ public class TranslationReportViewModelTests
         Assert.Equal("새벽의 혈맹", dialoguePayload.GlossaryTerms[0].Target);
     }
 
-    [Fact]
-    public async Task LoadDraft_FailureShowsStatusAndKeepsExistingDraft()
+    [Theory]
+    [InlineData("throw")]
+    [InlineData("same_as_source")]
+    [InlineData("whitespace")]
+    public async Task LoadDraft_FailureShowsStatusAndKeepsExistingDraft(string failureMode)
     {
         var text = CreateChatText();
         var vm = CreateViewModel(
             text,
-            translateDraft: (_, _, _, _, _) => throw new InvalidOperationException("boom"));
+            translateDraft: (_, input, _, _, _) => failureMode switch
+            {
+                "throw" => throw new InvalidOperationException("boom"),
+                "same_as_source" => Task.FromResult(input),
+                _ => Task.FromResult("   "),
+            });
 
         await vm.LoadPapagoDraftCommand.ExecuteAsync(null);
 
@@ -125,6 +139,29 @@ public class TranslationReportViewModelTests
         Assert.Equal("chat.report.draft.failed", vm.DraftStatusMessage);
         Assert.True(vm.HasDraftStatusMessage);
         Assert.False(vm.IsLoadingDraft);
+    }
+
+    [Fact]
+    public void CanReportAndCanSubmit_RejectMissingTranslationAndOverlongText()
+    {
+        var untranslated = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean);
+        Assert.False(TranslationReportViewModel.CanReport(untranslated));
+
+        var untranslatedVm = CreateViewModel(untranslated);
+        untranslatedVm.SuggestedTranslation = "새벽의 혈맹 모두";
+        Assert.False(untranslatedVm.CanSubmit);
+
+        var overlongText = new TranslationText(new string('a', 2001), TranslationLanguageCode.English, TranslationLanguageCode.Korean)
+        {
+            TranslatedText = "번역됨",
+        };
+        Assert.False(TranslationReportViewModel.CanReport(overlongText));
+
+        var validVm = CreateViewModel(CreateChatText());
+        validVm.Comment = new string('c', 1001);
+        Assert.False(validVm.CanSubmit);
+        validVm.Comment = new string('c', 1000);
+        Assert.True(validVm.CanSubmit);
     }
 
     private static TranslationText CreateChatText(TranslatorEngine engine = TranslatorEngine.Anyder)
@@ -138,29 +175,6 @@ public class TranslationReportViewModelTests
             ModelSha256 = engine == TranslatorEngine.Anyder ? "abc123" : null,
             TranslationKind = MiLMMTTranslationKind.Chat,
         };
-    }
-
-    [Fact]
-    public void BuildRequest_PreservesAnyderEngineAndModelMetadata()
-    {
-        var anyderProfile = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E4B);
-        var anyderText = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)
-        {
-            TranslatedText = "새벽의 혈맹 모두",
-            Author = "PlayerOne",
-            Engine = TranslatorEngine.Anyder,
-            ModelId = anyderProfile.FileName,
-            ModelSha256 = anyderProfile.Sha256,
-            TranslationKind = MiLMMTTranslationKind.Chat,
-        };
-
-        var vm = CreateViewModel(anyderText);
-        var payload = vm.BuildRequest("1.2.3");
-
-        Assert.Equal($"Anyder ({anyderProfile.FileName})", vm.EngineDisplayLabel);
-        Assert.Equal("Anyder", payload.Engine);
-        Assert.Equal(anyderProfile.FileName, payload.ModelId);
-        Assert.Equal(anyderProfile.Sha256, payload.ModelSha256);
     }
 
     [Fact]

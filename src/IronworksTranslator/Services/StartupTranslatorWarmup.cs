@@ -3,6 +3,7 @@ using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Utils.Translator;
 using Serilog;
 using System.Diagnostics;
+using System.IO;
 
 namespace IronworksTranslator.Services
 {
@@ -84,6 +85,14 @@ namespace IronworksTranslator.Services
             }
         }
 
+        internal static bool HasAvailableLocalModel(Func<LocalModelProfile, bool>? isFileAvailable = null)
+        {
+            var current = AnyderModelProfiles.GetCurrent();
+            return AnyderModelProfiles.ResolveEffectiveProfile(
+                current,
+                isFileAvailable ?? (profile => File.Exists(profile.FilePath))) != null;
+        }
+
         internal static Task RunAsync(
             IServiceProvider serviceProvider,
             TranslatorEngine engine,
@@ -93,7 +102,7 @@ namespace IronworksTranslator.Services
             return RunAsync(
                 engine,
                 clientLanguage,
-                () => AnyderModelProfiles.GetEffectiveProfileForEngine(TranslatorEngine.Anyder) != null,
+                () => HasAvailableLocalModel(),
                 async (target, ct) =>
                 {
                     switch (target.Engine)

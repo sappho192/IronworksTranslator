@@ -5,17 +5,18 @@ namespace IronworksTranslator.Tests.Utils;
 public class DialogueSpeakerTranslationTests
 {
     [Fact]
-    public void TranslateOrOriginal_TranslatesSpeakerSeparately()
+    public async Task TranslateOrOriginalAsync_TranslatesTrimmedSpeakerSeparately()
     {
         string? observedInput = null;
 
-        var result = DialogueSpeakerTranslation.TranslateOrOriginal(
+        var result = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
             "  Alphinaud  ",
-            input =>
+            (input, _) =>
             {
                 observedInput = input;
-                return "  알피노  ";
-            });
+                return Task.FromResult("  알피노  ");
+            },
+            CancellationToken.None);
 
         Assert.Equal("Alphinaud", observedInput);
         Assert.Equal("알피노", result);
@@ -25,30 +26,32 @@ public class DialogueSpeakerTranslationTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void TranslateOrOriginal_EmptySpeakerSkipsTranslation(string? speaker)
+    public async Task TranslateOrOriginalAsync_EmptySpeakerSkipsTranslation(string? speaker)
     {
         var called = false;
 
-        var result = DialogueSpeakerTranslation.TranslateOrOriginal(
+        var result = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
             speaker,
-            _ =>
+            (_, _) =>
             {
                 called = true;
-                return "translated";
-            });
+                return Task.FromResult("translated");
+            },
+            CancellationToken.None);
 
         Assert.False(called);
         Assert.Equal(string.Empty, result);
     }
 
     [Fact]
-    public void TranslateOrOriginal_FailureKeepsOriginalSpeaker()
+    public async Task TranslateOrOriginalAsync_FailureKeepsOriginalSpeaker()
     {
         Exception? observedException = null;
 
-        var result = DialogueSpeakerTranslation.TranslateOrOriginal(
+        var result = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
             "Alphinaud",
-            _ => throw new InvalidOperationException("translation failed"),
+            (_, _) => throw new InvalidOperationException("translation failed"),
+            CancellationToken.None,
             ex => observedException = ex);
 
         Assert.Equal("Alphinaud", result);
@@ -80,30 +83,12 @@ public class DialogueSpeakerTranslationTests
     }
 
     [Fact]
-    public void TranslateOrOriginal_UsesOfficialNpcNameWithoutCallingTranslator()
-    {
-        var translatorCalled = false;
-
-        var result = DialogueSpeakerTranslation.TranslateOrOriginal(
-            "  Urianger  ",
-            _ =>
-            {
-                translatorCalled = true;
-                return "유리앙거";
-            },
-            tryResolveOfficialName: speaker => speaker == "Urianger" ? "위리앙제" : null);
-
-        Assert.False(translatorCalled);
-        Assert.Equal("위리앙제", result);
-    }
-
-    [Fact]
     public async Task TranslateOrOriginalAsync_UsesOfficialNpcNameWithoutCallingTranslator()
     {
         var translatorCalled = false;
 
         var result = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
-            "Urianger",
+            "  Urianger  ",
             (_, _) =>
             {
                 translatorCalled = true;

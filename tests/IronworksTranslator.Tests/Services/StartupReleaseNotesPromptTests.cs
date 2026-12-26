@@ -2,12 +2,12 @@ using CommunityToolkit.Mvvm.Messaging;
 using IronworksTranslator.Models.ReleaseNotes;
 using IronworksTranslator.Models.Settings;
 using IronworksTranslator.Services;
-using YamlDotNet.Serialization;
 
 namespace IronworksTranslator.Tests.Services;
 
 public class StartupReleaseNotesPromptTests : IDisposable
 {
+    private readonly IDisposable _suppressAutoSave = IronworksSettings.SuppressAutoSave();
     private readonly UISettings _settings = new();
     private readonly GitHubReleaseNote _latest = new("2.2.0", "Latest", "Notes", "", DateTimeOffset.UtcNow, false);
 
@@ -25,11 +25,13 @@ public class StartupReleaseNotesPromptTests : IDisposable
         });
         Assert.Equal("2.2.0", _settings.LastReleaseNotesAppVersion);
 
-        var yaml = new SerializerBuilder().Build().Serialize(_settings);
-        var restored = new DeserializerBuilder().Build().Deserialize<UISettings>(yaml);
+        var persisted = IronworksSettings.CreateDefault();
+        persisted.UiSettings!.LastReleaseNotesAppVersion = _settings.LastReleaseNotesAppVersion;
+        var yaml = IronworksSettings.SerializeSettings(persisted);
+        var restored = IronworksSettings.DeserializeSettings(yaml);
         try
         {
-            await new StartupReleaseNotesPrompt().ShowIfNeededAsync(restored, "2.2.0",
+            await new StartupReleaseNotesPrompt().ShowIfNeededAsync(restored.UiSettings!, "2.2.0",
                 () => throw new InvalidOperationException("Already seen versions must not fetch."),
                 _ => { shown++; return Task.CompletedTask; });
             Assert.Equal(1, shown);
@@ -39,17 +41,32 @@ public class StartupReleaseNotesPromptTests : IDisposable
             Assert.Equal(2, shown);
             Assert.Equal("2.3.0", _settings.LastReleaseNotesAppVersion);
         }
-        finally { WeakReferenceMessenger.Default.UnregisterAll(restored); }
+        finally
+        {
+            WeakReferenceMessenger.Default.UnregisterAll(persisted.UiSettings!);
+            WeakReferenceMessenger.Default.UnregisterAll(persisted.ChatUiSettings!);
+            WeakReferenceMessenger.Default.UnregisterAll(persisted.TranslatorSettings!);
+            WeakReferenceMessenger.Default.UnregisterAll(restored.UiSettings!);
+            WeakReferenceMessenger.Default.UnregisterAll(restored.ChatUiSettings!);
+            WeakReferenceMessenger.Default.UnregisterAll(restored.TranslatorSettings!);
+        }
     }
 
-    [Fact]
-    public async Task OldSettingsWithoutRecord_ShowNotesOnFirstLaunch()
+    [Theory]
+    [InlineData("", "2.2.0")]
+    [InlineData("2.2.0-beta.1", "2.2.0-beta.2")]
+    public async Task UnseenOrUpdatedVersion_ShowsNotesAndRecordsVersion(
+        string previousVersion,
+        string currentVersion)
     {
-        Assert.Equal(string.Empty, _settings.LastReleaseNotesAppVersion);
+        _settings.LastReleaseNotesAppVersion = previousVersion;
         int shown = 0;
-        await new StartupReleaseNotesPrompt().ShowIfNeededAsync(_settings, "2.2.0", LoadLatest,
+
+        await new StartupReleaseNotesPrompt().ShowIfNeededAsync(_settings, currentVersion, LoadLatest,
             _ => { shown++; return Task.CompletedTask; });
+
         Assert.Equal(1, shown);
+        Assert.Equal(currentVersion, _settings.LastReleaseNotesAppVersion);
     }
 
     [Fact]
@@ -94,19 +111,12 @@ public class StartupReleaseNotesPromptTests : IDisposable
         Assert.Equal("2.2.0", _settings.LastReleaseNotesAppVersion);
     }
 
-    [Fact]
-    public async Task BetaVersionChange_IsDetectedSeparately()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task UnknownAppVersion_DoesNotShow(string version)
     {
-        _settings.LastReleaseNotesAppVersion = "2.2.0-beta.1";
-        await new StartupReleaseNotesPrompt().ShowIfNeededAsync(_settings, "2.2.0-beta.2", LoadLatest,
-            _ => Task.CompletedTask);
-        Assert.Equal("2.2.0-beta.2", _settings.LastReleaseNotesAppVersion);
-    }
-
-    [Fact]
-    public async Task UnknownAppVersion_DoesNotShow()
-    {
-        await new StartupReleaseNotesPrompt().ShowIfNeededAsync(_settings, "",
+        await new StartupReleaseNotesPrompt().ShowIfNeededAsync(_settings, version,
             () => throw new InvalidOperationException("Unknown versions must not fetch."),
             _ => throw new InvalidOperationException("Unknown versions must not show."));
         Assert.Equal(string.Empty, _settings.LastReleaseNotesAppVersion);
@@ -114,5 +124,9 @@ public class StartupReleaseNotesPromptTests : IDisposable
 
     private Task<GitHubReleaseNote?> LoadLatest() => Task.FromResult<GitHubReleaseNote?>(_latest);
 
-    public void Dispose() => WeakReferenceMessenger.Default.UnregisterAll(_settings);
+    public void Dispose()
+    {
+        WeakReferenceMessenger.Default.UnregisterAll(_settings);
+        _suppressAutoSave.Dispose();
+    }
 }

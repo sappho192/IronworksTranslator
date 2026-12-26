@@ -8,18 +8,6 @@ public class TalkObservationTrackerTests
     private readonly TalkObservationTracker _tracker = new();
 
     [Fact]
-    public void FirstLastSnapshot_IsBaselineOnly()
-    {
-        Assert.False(_tracker.ShouldEnqueue(Last("Alphinaud", "Welcome back.")));
-    }
-
-    [Fact]
-    public void FirstCurrentVisibleSnapshot_IsEnqueued()
-    {
-        Assert.True(_tracker.ShouldEnqueue(Current("Alphinaud", "Welcome back.")));
-    }
-
-    [Fact]
     public void ChangedText_IsEnqueued()
     {
         Assert.True(_tracker.ShouldEnqueue(Current("Alphinaud", "First")));
@@ -51,6 +39,7 @@ public class TalkObservationTrackerTests
     [Fact]
     public void EmptyText_UpdatesBaselineWithoutEnqueue()
     {
+        Assert.True(_tracker.ShouldEnqueue(Current("Alphinaud", "Welcome back.")));
         Assert.False(_tracker.ShouldEnqueue(Current("Alphinaud", string.Empty)));
         Assert.True(_tracker.ShouldEnqueue(Current("Alphinaud", "Welcome back.")));
     }
@@ -64,27 +53,24 @@ public class TalkObservationTrackerTests
     }
 
     [Fact]
-    public void Reset_ReappliesInitialSnapshotPolicy()
+    public void Reset_ClearsStandardAndBattleTalkBaselines()
     {
         Assert.True(_tracker.ShouldEnqueue(Current("Alphinaud", "Welcome back.")));
+        Assert.True(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Same", 1)));
 
         _tracker.Reset();
 
-        Assert.False(_tracker.ShouldEnqueue(Last("Alphinaud", "Welcome back.")));
         Assert.True(_tracker.ShouldEnqueue(Current("Alphinaud", "Welcome back.")));
+        Assert.True(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Same", 1)));
     }
 
     [Fact]
-    public void UnicodeSpeakerAndText_UseOrdinalPairComparison()
+    public void BattleTalk_UsesSequenceAndIgnoresUnavailableHiddenOrEmptySnapshots()
     {
-        Assert.True(_tracker.ShouldEnqueue(Current("알피노", "어서 와! 👋")));
-        Assert.False(_tracker.ShouldEnqueue(Current("알피노", "어서 와! 👋")));
-        Assert.True(_tracker.ShouldEnqueue(Current("アルフィノ", "어서 와! 👋")));
-    }
+        Assert.False(_tracker.ShouldEnqueue(new BattleTalkResult(false, true, "Voice", "Fear.", 10)));
+        Assert.False(_tracker.ShouldEnqueue(new BattleTalkResult(true, false, "Voice", "Fear.", 10)));
+        Assert.False(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", string.Empty, 10)));
 
-    [Fact]
-    public void BattleTalk_UsesSequenceEvenWhenPairIsIdentical()
-    {
         Assert.True(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Fear.", 10)));
         Assert.False(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Fear.", 10)));
         Assert.True(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Fear.", 11)));
@@ -94,16 +80,6 @@ public class TalkObservationTrackerTests
     public void DialogueSources_KeepIndependentBaselines()
     {
         Assert.True(_tracker.ShouldEnqueue(Current("Voice", "Same")));
-        Assert.True(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Same", 1)));
-    }
-
-    [Fact]
-    public void Reset_ClearsAllSourceBaselines()
-    {
-        Assert.True(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Same", 1)));
-
-        _tracker.Reset();
-
         Assert.True(_tracker.ShouldEnqueue(new BattleTalkResult(true, true, "Voice", "Same", 1)));
     }
 

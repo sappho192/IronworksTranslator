@@ -1,4 +1,8 @@
+using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Utils;
+using Lepo.i18n.DependencyInjection;
+using Lepo.i18n.Yaml;
+using Microsoft.Extensions.DependencyInjection;
 using System.IO;
 using System.Text.RegularExpressions;
 using YamlDotNet.RepresentationModel;
@@ -31,15 +35,41 @@ public class LocalizationParityTests
             var enPlaceholders = ExtractPlaceholderIndices(enValue);
             Assert.Equal(koPlaceholders, enPlaceholders);
         }
+
+        foreach (var profile in AnyderModelProfiles.AllKnown)
+        {
+            Assert.True(
+                koEntries.ContainsKey(profile.NoteKey),
+                $"Model profile '{profile.Id}' references missing NoteKey '{profile.NoteKey}'.");
+        }
     }
 
     [Fact]
-    public void Localizer_ReturnsKeyFallbackWhenMissingOrUninitialized()
+    public void Localizer_ResolvesRegisteredStringsAcrossCulturesAndFallsBackToKey()
     {
-        const string missingKey = "tests.nonexistent.localization.key";
-        Assert.Equal(missingKey, Localizer.GetString(missingKey));
-        Assert.Equal(missingKey, Localizer.GetSpecificString(missingKey, "en-US"));
-        Assert.Equal(string.Empty, Localizer.GetString(string.Empty));
+        var assembly = typeof(Localizer).Assembly;
+        new ServiceCollection().AddStringLocalizer(builder =>
+        {
+            builder.FromYaml(assembly, "Resources/Strings/ko-KR.yaml", new("ko-KR"));
+            builder.FromYaml(assembly, "Resources/Strings/en-US.yaml", new("en-US"));
+        });
+
+        try
+        {
+            Localizer.ChangeLanguage("en-US");
+            Assert.Equal("Confirm", Localizer.GetString("confirm"));
+
+            Localizer.ChangeLanguage("ko-KR");
+            Assert.Equal("확인", Localizer.GetString("confirm"));
+
+            const string missingKey = "tests.nonexistent.localization.key";
+            Assert.Equal(missingKey, Localizer.GetString(missingKey));
+            Assert.Equal(string.Empty, Localizer.GetString(string.Empty));
+        }
+        finally
+        {
+            Localizer.ChangeLanguage("ko-KR");
+        }
     }
 
     private static Dictionary<string, string> LoadEmbeddedYaml(string resourceName)

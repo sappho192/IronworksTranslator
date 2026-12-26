@@ -9,7 +9,7 @@ namespace IronworksTranslator.Models
         public static BlockingCollection<ChatLogItem> q = new (new ConcurrentQueue<ChatLogItem>(), boundedCapacity: 1000);
 
         // Dialogue messages with bounded capacity
-        public static ConcurrentQueue<DialogueEntry> rq = new();
+        private static readonly ConcurrentQueue<DialogueEntry> rq = new();
         private const int MaxDialogueQueueSize = 100;
 
         // Thread-safe access to the bounded dialogue queue

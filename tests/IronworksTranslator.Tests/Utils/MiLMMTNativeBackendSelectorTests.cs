@@ -20,6 +20,16 @@ public class MiLMMTNativeBackendSelectorTests
         Assert.Equal([first, second, third], candidates);
     }
 
+    [Fact]
+    public void GetCandidates_RespectsExplicitCpuSelectionEvenWhenAvx2IsSupported()
+    {
+        var candidates = MiLMMTNativeBackendSelector.GetCandidates(
+            LocalModelDevicePriority.Cpu,
+            avx2Supported: true);
+
+        Assert.Equal([LocalModelDevicePriority.Cpu], candidates);
+    }
+
     [Theory]
     [InlineData(LocalModelDevicePriority.Cuda)]
     [InlineData(LocalModelDevicePriority.Vulkan)]

@@ -36,15 +36,24 @@ public class GlossaryHintParserTests
     }
 
     [Fact]
-    public void Parse_CapsAtMaxTerms()
+    public void Parse_CapsAtWorkerLimitAndDropsOverlongTerms()
     {
-        var lines = Enumerable.Range(1, GlossaryHintParser.MaxTerms + 5)
+        var lines = Enumerable.Range(1, 25)
             .Select(i => $"term{i} -> 번역{i}");
 
         var terms = GlossaryHintParser.Parse(string.Join("\n", lines));
 
-        Assert.Equal(GlossaryHintParser.MaxTerms, terms.Count);
+        Assert.Equal(20, terms.Count);
         Assert.Equal("term1", terms[0].Source);
-        Assert.Equal($"term{GlossaryHintParser.MaxTerms}", terms[^1].Source);
+        Assert.Equal("term20", terms[^1].Source);
+
+        var maxLen = new string('a', 120);
+        var tooLong = new string('b', 121);
+        var bounded = GlossaryHintParser.Parse(
+            $"{maxLen} -> {maxLen}\n{tooLong} -> ok\nok -> {tooLong}");
+
+        var kept = Assert.Single(bounded);
+        Assert.Equal(maxLen, kept.Source);
+        Assert.Equal(maxLen, kept.Target);
     }
 }

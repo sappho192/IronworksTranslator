@@ -1,12 +1,6 @@
 ﻿namespace IronworksTranslator.Helpers
 {
-    public interface ILogScale
-    {
-        double Scale(double value);
-        double Invert(double value);
-    }
-
-    public class LogScale(double min, double max) : ILogScale
+    public class LogScale(double min, double max)
     {
         private readonly double _min = min;
         private readonly double _max = max;

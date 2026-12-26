@@ -12,6 +12,17 @@ namespace IronworksTranslator.ViewModels.Dialogs
         public const string DraftSourceCurrent = "current";
         public const string DraftSourcePapago = "papago";
         public const string DraftSourceDeepL = "deepl";
+        public const int MaxTextLength = 2000;
+        public const int MaxCommentLength = 1000;
+
+        public static bool CanReport(TranslationText? translationText)
+        {
+            return translationText != null
+                && !string.IsNullOrWhiteSpace(translationText.OriginalText)
+                && translationText.OriginalText.Length <= MaxTextLength
+                && !string.IsNullOrWhiteSpace(translationText.TranslatedText)
+                && translationText.TranslatedText.Length <= MaxTextLength;
+        }
 
         private readonly Func<TranslatorEngine, string, TranslationLanguageCode, TranslationLanguageCode, CancellationToken, Task<string>> _translateDraftAsync;
         private readonly Func<string, string> _localize;
@@ -107,6 +118,12 @@ namespace IronworksTranslator.ViewModels.Dialogs
             StringComparison.Ordinal);
 
         public bool CanSubmit => !IsLoadingDraft
+            && !string.IsNullOrWhiteSpace(SourceText)
+            && SourceText.Length <= MaxTextLength
+            && !string.IsNullOrWhiteSpace(OriginalTranslation)
+            && OriginalTranslation.Length <= MaxTextLength
+            && SuggestedTranslation.Trim().Length <= MaxTextLength
+            && Comment.Trim().Length <= MaxCommentLength
             && ((!string.IsNullOrWhiteSpace(SuggestedTranslation)
                     && !string.Equals(SuggestedTranslation.Trim(), OriginalTranslation.Trim(), StringComparison.Ordinal))
                 || GlossaryHintParser.Parse(GlossaryHintText).Count > 0

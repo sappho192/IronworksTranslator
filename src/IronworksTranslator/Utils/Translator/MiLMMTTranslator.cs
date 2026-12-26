@@ -6,7 +6,6 @@ using IronworksTranslator.Utils.Translators;
 using LLama;
 using LLama.Common;
 using LLama.Native;
-using LLama.Sampling;
 using Serilog;
 using System.IO;
 using System.Text;
@@ -25,10 +24,6 @@ namespace IronworksTranslator.Utils.Translator
         private const int TimeoutSeconds = 30;
         private const int TranslationCacheCapacity = 256;
 
-        internal const float DefaultTemperature = 0.0f;
-        internal const int DefaultTopK = 1;
-        internal const float DefaultTopP = 1.0f;
-        internal const float DefaultMinP = 0.0f;
         // Keep RepeatPenalty neutral (1.0) so prompt tokens like numbers/punctuation
         // are not distorted, while FrequencyPenalty over a short window terminates
         // greedy single-token repetition loops on short exclamations.
@@ -36,7 +31,6 @@ namespace IronworksTranslator.Utils.Translator
         internal const float DefaultFrequencyPenalty = 0.30f;
         internal const float DefaultPresencePenalty = 0.0f;
         internal const int DefaultPenaltyCount = 16;
-        internal const uint DefaultSeed = 1;
 
         private static readonly string[] StopTokens = ["<end_of_turn>", "<eos>", "</s>"];
         private static readonly object NativeConfigLock = new();
@@ -367,6 +361,25 @@ namespace IronworksTranslator.Utils.Translator
             }
 
             if (Volatile.Read(ref disposed) != 0)
+            {
+                return results;
+            }
+
+            var hasCandidateRequest = false;
+            for (var i = 0; i < requests.Count; i++)
+            {
+                var req = requests[i];
+                if (!string.IsNullOrWhiteSpace(req.Input)
+                    && req.SourceLanguage != req.TargetLanguage
+                    && SupportedSourceLanguages.Contains(req.SourceLanguage)
+                    && SupportedTargetLanguages.Contains(req.TargetLanguage))
+                {
+                    hasCandidateRequest = true;
+                    break;
+                }
+            }
+
+            if (!hasCandidateRequest)
             {
                 return results;
             }
@@ -710,27 +723,6 @@ namespace IronworksTranslator.Utils.Translator
                 || message.Contains("Vulkan", StringComparison.OrdinalIgnoreCase);
         }
 
-        internal static InferenceParams CreateInferenceParams(int maxTokens)
-        {
-            return new InferenceParams
-            {
-                MaxTokens = maxTokens,
-                AntiPrompts = StopTokens,
-                SamplingPipeline = new DefaultSamplingPipeline
-                {
-                    Temperature = DefaultTemperature,
-                    TopK = DefaultTopK,
-                    TopP = DefaultTopP,
-                    MinP = DefaultMinP,
-                    RepeatPenalty = DefaultRepeatPenalty,
-                    FrequencyPenalty = DefaultFrequencyPenalty,
-                    PresencePenalty = DefaultPresencePenalty,
-                    PenaltyCount = DefaultPenaltyCount,
-                    Seed = DefaultSeed,
-                },
-            };
-        }
-
         private static LocalModelDevicePriority GetDevicePriority()
         {
             return IronworksSettings.Instance?.TranslatorSettings?.LocalModelDevicePriority
@@ -783,16 +775,8 @@ namespace IronworksTranslator.Utils.Translator
         internal static string RenderPrompt(
             TranslationLanguageCode sourceLanguage,
             TranslationLanguageCode targetLanguage,
-            string text)
-        {
-            return RenderPrompt(sourceLanguage, targetLanguage, text, glossaryTerms: null);
-        }
-
-        internal static string RenderPrompt(
-            TranslationLanguageCode sourceLanguage,
-            TranslationLanguageCode targetLanguage,
             string text,
-            IReadOnlyList<MiLMMTGlossaryTerm>? glossaryTerms,
+            IReadOnlyList<MiLMMTGlossaryTerm>? glossaryTerms = null,
             string? styleHint = null)
         {
             var sourceName = GetLanguageName(sourceLanguage);
@@ -876,28 +860,6 @@ namespace IronworksTranslator.Utils.Translator
             return matcher.TryResolveNpcStyle(sourceLanguage, targetLanguage, speakerName, out var style)
                 ? style
                 : null;
-        }
-
-        internal static string BuildPromptForProfile(
-            LocalModelProfile modelProfile,
-            TranslationLanguageCode sourceLanguage,
-            TranslationLanguageCode targetLanguage,
-            string text,
-            MiLMMTGlossaryMatcher? matcher,
-            string? speakerName = null,
-            MiLMMTTranslationKind requestKind = MiLMMTTranslationKind.Manual)
-        {
-            var matched = modelProfile.SupportsGlossaryPrompt && matcher != null
-                ? matcher.Match(sourceLanguage, targetLanguage, text)
-                : null;
-            var styleHint = ResolveNpcStyleHint(
-                modelProfile,
-                requestKind,
-                sourceLanguage,
-                targetLanguage,
-                speakerName,
-                matcher);
-            return RenderPrompt(sourceLanguage, targetLanguage, text, matched, styleHint);
         }
 
         private static string GetLanguageName(TranslationLanguageCode language)

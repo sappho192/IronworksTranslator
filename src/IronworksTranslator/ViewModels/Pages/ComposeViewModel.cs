@@ -33,22 +33,16 @@ namespace IronworksTranslator.ViewModels.Pages
 
         private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            switch (e.PropertyName)
+            if (e.PropertyName != nameof(TranslatorSettings.ComposeShowDetails))
             {
-                case nameof(TranslatorSettings.ComposeShowDetails):
-                    OnPropertyChanged(nameof(MinimumWindowHeight));
-                    if (_inputIsResult && Settings.ComposeShowDetails)
-                        ReplaceInput(_originalInput, false);
-                    else if (!Settings.ComposeShowDetails && InputText == _originalInput && !string.IsNullOrWhiteSpace(TranslatedText))
-                        ReplaceInput(TranslatedText, true);
-                    break;
-                case nameof(TranslatorSettings.ComposeSourceLanguage):
-                    OnPropertyChanged(nameof(SourceLanguage));
-                    break;
-                case nameof(TranslatorSettings.ComposeTargetLanguage):
-                    OnPropertyChanged(nameof(TargetLanguage));
-                    break;
+                return;
             }
+
+            OnPropertyChanged(nameof(MinimumWindowHeight));
+            if (_inputIsResult && Settings.ComposeShowDetails)
+                ReplaceInput(_originalInput, false);
+            else if (!Settings.ComposeShowDetails && InputText == _originalInput && !string.IsNullOrWhiteSpace(TranslatedText))
+                ReplaceInput(TranslatedText, true);
         }
 
         public void Dispose()
@@ -73,27 +67,18 @@ namespace IronworksTranslator.ViewModels.Pages
         [NotifyCanExecuteChangedFor(nameof(TranslateCommand))]
         private string _inputText = string.Empty;
         [ObservableProperty]
-        [NotifyCanExecuteChangedFor(nameof(CopyCommand))]
         private string _translatedText = string.Empty;
         [ObservableProperty]
         private string _backTranslation = string.Empty;
         [ObservableProperty]
-        private bool _checkTranslation = true;
-        [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsIdle))]
         [NotifyCanExecuteChangedFor(nameof(TranslateCommand))]
-        [NotifyCanExecuteChangedFor(nameof(SwapLanguagesCommand))]
         private bool _isBusy;
         [ObservableProperty]
         private string _status = string.Empty;
         public bool IsIdle => !IsBusy;
         public double MinimumWindowHeight => Settings.ComposeShowDetails ? 300 : 140;
         private bool CanTranslate() => IsIdle && !_inputIsResult && !string.IsNullOrWhiteSpace(InputText);
-        private bool CanSwapLanguages() => IsIdle;
-        private bool CanCopy() => !string.IsNullOrWhiteSpace(TranslatedText);
-
-        [RelayCommand(CanExecute = nameof(CanSwapLanguages))]
-        private void SwapLanguages() => (SourceLanguage, TargetLanguage) = (TargetLanguage, SourceLanguage);
 
         [RelayCommand(CanExecute = nameof(CanTranslate))]
         private async Task TranslateAsync()
@@ -103,7 +88,7 @@ namespace IronworksTranslator.ViewModels.Pages
             var target = TargetLanguage;
             if (!CanTranslate()) return;
             _originalInput = InputText;
-            var check = Settings.ComposeShowDetails && CheckTranslation;
+            var check = Settings.ComposeShowDetails;
             IsBusy = true;
             TranslatedText = BackTranslation = string.Empty;
             Status = _localize("compose.busy");
@@ -150,21 +135,6 @@ namespace IronworksTranslator.ViewModels.Pages
             _inputIsResult = isResult;
             _replacingInput = false;
             TranslateCommand.NotifyCanExecuteChanged();
-        }
-
-        [RelayCommand(CanExecute = nameof(CanCopy))]
-        private void Copy()
-        {
-            try
-            {
-                Clipboard.SetText(TranslatedText);
-                Status = _localize("compose.copied");
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "Failed to copy manual translation.");
-                Status = _localize("compose.copy_failed");
-            }
         }
     }
 }

@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using static IronworksTranslator.Tests.TestSupport.DesktopSmokeTestSupport;
 
 namespace IronworksTranslator.Tests.Utils;
 
@@ -426,8 +427,4 @@ public class WindowBehaviorDesktopTests
         Assert.Equal(!excluded, (style & NativeWindowMethods.WsExAppWindow) != 0);
         Assert.Equal(!excluded, window.ShowInTaskbar);
     }
-
-    private static void PumpDispatcher() => DesktopSmokeTestSupport.PumpDispatcher();
-
-    private static void RunSta(Action action) => DesktopSmokeTestSupport.RunSta(action);
 }

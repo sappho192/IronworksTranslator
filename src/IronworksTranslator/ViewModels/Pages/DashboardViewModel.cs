@@ -73,37 +73,15 @@ namespace IronworksTranslator.ViewModels.Pages
             BuildInfo.ReleaseChannel.DisplayName);
 
         public DashboardViewModel(
-            AppUpdateService appUpdateService,
-            GitHubReleaseNotesService releaseNotesService,
-            ChatLookupService chatLookupService)
-            : this(
-                appUpdateService,
-                releaseNotesService,
-                chatLookupService,
-                IronworksSettings.Instance?.UiSettings,
-                IronworksSettings.Instance?.ChatUiSettings)
-        {
-        }
-
-        internal DashboardViewModel(
-            UISettings? uiSettings,
-            ChatUISettings? chatUiSettings)
-            : this(null, null, null, uiSettings, chatUiSettings)
-        {
-        }
-
-        private DashboardViewModel(
-            AppUpdateService? appUpdateService,
-            GitHubReleaseNotesService? releaseNotesService,
-            ChatLookupService? chatLookupService,
-            UISettings? uiSettings,
-            ChatUISettings? chatUiSettings)
+            AppUpdateService? appUpdateService = null,
+            GitHubReleaseNotesService? releaseNotesService = null,
+            ChatLookupService? chatLookupService = null)
         {
             _appUpdateService = appUpdateService;
             _releaseNotesService = releaseNotesService;
             _chatLookupService = chatLookupService;
-            _observedUiSettings = uiSettings;
-            _observedChatUiSettings = chatUiSettings;
+            _observedUiSettings = IronworksSettings.Instance?.UiSettings;
+            _observedChatUiSettings = IronworksSettings.Instance?.ChatUiSettings;
             if (_observedUiSettings != null)
             {
                 _observedUiSettings.PropertyChanged += OnDialogueVisibilitySettingsChanged;

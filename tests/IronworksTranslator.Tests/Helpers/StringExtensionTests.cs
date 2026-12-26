@@ -5,28 +5,12 @@ namespace IronworksTranslator.Tests.Helpers;
 public class StringExtensionTests
 {
     [Theory]
-    [InlineData("Author: message", ":", "Author")]
-    [InlineData("Author:: message", "::", "Author")]
-    [InlineData(": message", ":", ": message")]
-    [InlineData("No delimiter", ":", "No delimiter")]
-    public void RemoveAfter_RemovesTextAfterFirstDelimiter(string value, string delimiter, string expected)
-    {
-        Assert.Equal(expected, value.RemoveAfter(delimiter));
-    }
-
-    [Theory]
-    [InlineData("Author: message", ":", " message")]
-    [InlineData("Author:: message", "::", " message")]
-    [InlineData(": message", ":", ": message")]
-    [InlineData("No delimiter", ":", "No delimiter")]
-    public void RemoveBefore_RemovesTextBeforeFirstDelimiter(string value, string delimiter, string expected)
-    {
-        Assert.Equal(expected, value.RemoveBefore(delimiter));
-    }
-
-    [Theory]
+    [InlineData("가", true)]
+    [InlineData("힣", true)]
+    [InlineData("ㄱ", true)]
+    [InlineData("ㆎ", true)]
     [InlineData("안녕하세요", true)]
-    [InlineData("ㄱㄴㄷ", true)]
+    [InlineData("\uABFF\uD7A4\u3130\u318F", false)]
     [InlineData("hello", false)]
     public void HasKorean_DetectsHangulRanges(string value, bool expected)
     {
@@ -34,9 +18,16 @@ public class StringExtensionTests
     }
 
     [Theory]
+    [InlineData("ぁ", true)]
+    [InlineData("ゟ", true)]
+    [InlineData("゠", true)]
+    [InlineData("ー", true)]
+    [InlineData("ヿ", true)]
+    [InlineData("一", true)]
     [InlineData("こんにちは", true)]
     [InlineData("カタカナ", true)]
     [InlineData("漢字", true)]
+    [InlineData("\u303F\u3100\u4DFF", false)]
     [InlineData("hello", false)]
     public void HasJapanese_DetectsJapaneseRanges(string value, bool expected)
     {
@@ -44,8 +35,14 @@ public class StringExtensionTests
     }
 
     [Theory]
+    [InlineData("a", true)]
+    [InlineData("z", true)]
+    [InlineData("A", true)]
+    [InlineData("Z", true)]
     [InlineData("hello", true)]
     [InlineData("HELLO", true)]
+    [InlineData("^_^", false)]
+    [InlineData("@[]{}", false)]
     [InlineData("12345", false)]
     public void HasEnglish_DetectsAsciiLetters(string value, bool expected)
     {

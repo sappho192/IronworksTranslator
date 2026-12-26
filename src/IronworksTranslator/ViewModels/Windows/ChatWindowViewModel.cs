@@ -10,6 +10,7 @@ using IronworksTranslator.Services.FFXIV;
 using IronworksTranslator.Utils;
 using IronworksTranslator.Utils.Aspect;
 using IronworksTranslator.Utils.Translator;
+using IronworksTranslator.ViewModels.Dialogs;
 using IronworksTranslator.ViewModels.Pages;
 using IronworksTranslator.Views.Windows;
 using Serilog;
@@ -922,9 +923,9 @@ namespace IronworksTranslator.ViewModels.Windows
                     Margin = new Thickness(0, 0, 0, settings.ChatUiSettings.ChatMargin)
                 };
 
-                if (translationText != null)
+                if (TranslationReportViewModel.CanReport(translationText))
                 {
-                    var translationParagraph = new TranslationParagraph(paragraph, translationText);
+                    var translationParagraph = new TranslationParagraph(paragraph, translationText!);
                     var contextMenu = new ContextMenu();
                     var reportItem = new MenuItem
                     {
@@ -974,6 +975,7 @@ namespace IronworksTranslator.ViewModels.Windows
             {
                 Header = Localizer.GetString("chat.report"),
                 Tag = translationParagraph,
+                IsEnabled = TranslationReportViewModel.CanReport(text),
             };
             menuItemReport.Click += Report_Click;
             contextMenu.Items.Add(menuItemReport);

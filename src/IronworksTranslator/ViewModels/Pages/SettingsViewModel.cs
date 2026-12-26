@@ -8,6 +8,7 @@ using ObservableCollections;
 using Serilog;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using Wpf.Ui;
@@ -496,7 +497,7 @@ namespace IronworksTranslator.ViewModels.Pages
             {
                 if (bytes >= max)
                 {
-                    return string.Format("{0:##.##}{1}", decimal.Divide(bytes, max), order);
+                    return string.Format(CultureInfo.InvariantCulture, "{0:##.##}{1}", decimal.Divide(bytes, max), order);
                 }
 
                 max /= scale;

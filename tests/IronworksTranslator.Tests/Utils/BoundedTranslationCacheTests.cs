@@ -14,8 +14,11 @@ public class BoundedTranslationCacheTests
             utcNow: () => now);
         cache.Set("key", "value");
 
-        now = now.AddMinutes(6);
+        now = now.AddMinutes(5);
+        Assert.True(cache.TryGet("key", out var valueAtBoundary));
+        Assert.Equal("value", valueAtBoundary);
 
+        now = now.AddTicks(1);
         Assert.False(cache.TryGet("key", out _));
     }
 

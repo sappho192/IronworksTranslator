@@ -9,7 +9,7 @@ namespace IronworksTranslator.Utils
 
     internal static class StartupFailureHandler
     {
-        internal const int ExitCode = 1;
+        private const int ExitCode = 1;
 
         internal static async Task HandleAsync(
             Action notifyUser,

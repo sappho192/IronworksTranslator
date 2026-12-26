@@ -112,7 +112,7 @@ namespace IronworksTranslator.Utils.Translator
                 : new TranslatorFallbackDecision(
                     TranslatorFallbackActionKind.DownloadLocalModel,
                     TranslatorEngine.Anyder,
-                    GetDownloadProfile(currentProfile));
+                    GetDownloadProfile());
         }
 
         internal static LocalModelProfile? FindAvailableLocalProfile(
@@ -138,7 +138,7 @@ namespace IronworksTranslator.Utils.Translator
         /// <summary>
         /// Emergency downloads stay on the lightweight 1B model so they finish quickly and run on any PC.
         /// </summary>
-        internal static LocalModelProfile GetDownloadProfile(LocalModelProfile currentProfile)
+        internal static LocalModelProfile GetDownloadProfile()
         {
             return AnyderModelProfiles.EmergencyFallback;
         }

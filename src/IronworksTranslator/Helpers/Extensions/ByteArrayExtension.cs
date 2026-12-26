@@ -9,70 +9,6 @@ namespace IronworksTranslator.Helpers.Extensions
 {
     public static class ByteArrayExtension
     {
-        public static ChatLogItem DecodeAutoTranslate(this byte[] rawMessage)
-        {
-            return DecodeAutoTranslateInternal(
-                rawMessage,
-                _ => AutoTranslateDictionary.FallbackText,
-                null,
-                null,
-                ClientLanguage.English,
-                false).DecodedChat;
-        }
-
-        internal static AutoTranslateDecodeResult DecodeAutoTranslate(
-            this byte[] rawMessage,
-            ClientLanguage replacementLanguage,
-            ClientLanguage sourceLanguage,
-            ClientLanguage targetLanguage,
-            ClientLanguage fallbackLanguage)
-        {
-            return DecodeAutoTranslateInternal(
-                rawMessage,
-                key => ResolveReplacement(key, replacementLanguage, fallbackLanguage),
-                sourceLanguage,
-                targetLanguage,
-                fallbackLanguage,
-                true);
-        }
-
-        internal static AutoTranslateDecodeResult DecodeAutoTranslateMarker(
-            this byte[] rawMessage,
-            ClientLanguage sourceLanguage,
-            ClientLanguage targetLanguage)
-        {
-            return DecodeAutoTranslateInternal(
-                rawMessage,
-                _ => AutoTranslateDictionary.FallbackText,
-                sourceLanguage,
-                targetLanguage,
-                sourceLanguage,
-                false);
-        }
-
-        public static List<byte[]> ExtractAutoTranslate(this byte[] rawMessage)
-        {
-            List<byte[]> result = [];
-
-            /*
-             * \u0002 \002E \u0004 \u0002 \u00F0 \u00CF \u0003
-             * \u0002 \002E \u0003 \u0002 \u00CA \u0003
-             * \u0002 \002E \u0005 \u0004 \u00F2 \u0001 \u0095 \u0003
-             */
-            for (int i = 0; i < rawMessage.Length; i++)
-            {
-                if (!TryReadAutoTranslateBlock(rawMessage, i, out var payload, out var endIndex))
-                {
-                    continue;
-                }
-
-                result.Add(payload);
-                i = endIndex;
-            }
-
-            return result;
-        }
-
         internal static bool TryGetAutoTranslatePayloadKey(byte[] payload, out ulong key)
         {
             key = 0;
@@ -144,43 +80,6 @@ namespace IronworksTranslator.Helpers.Extensions
             return (markerResult, sourceResult, targetResult);
         }
 
-        private static AutoTranslateDecodeResult DecodeAutoTranslateInternal(
-            byte[] rawMessage,
-            Func<ulong, string> replacementResolver,
-            ClientLanguage? sourceLanguage,
-            ClientLanguage? targetLanguage,
-            ClientLanguage fallbackLanguage,
-            bool logUnsupportedPayload)
-        {
-            List<byte> rawResult = new(rawMessage.Length);
-            List<AutoTranslateBlock> blocks = [];
-
-            for (int i = 0; i < rawMessage.Length; i++)
-            {
-                if (!TryReadAutoTranslateBlock(rawMessage, i, out var payload, out var endIndex))
-                {
-                    rawResult.Add(rawMessage[i]);
-                    continue;
-                }
-
-                var block = CreateBlock(
-                    payload,
-                    sourceLanguage,
-                    targetLanguage,
-                    fallbackLanguage,
-                    logUnsupportedPayload,
-                    out var hasKey);
-                blocks.Add(block);
-                var replacement = hasKey
-                    ? replacementResolver(block.PayloadKey)
-                    : AutoTranslateDictionary.FallbackText;
-                rawResult.AddRange(Encoding.UTF8.GetBytes(replacement));
-                i = endIndex;
-            }
-
-            return new AutoTranslateDecodeResult(ChatEntry.Process(rawResult.ToArray()), blocks);
-        }
-
         private static bool TryReadAutoTranslateBlock(
             byte[] rawMessage,
             int startIndex,
@@ -229,25 +128,7 @@ namespace IronworksTranslator.Helpers.Extensions
             ClientLanguage fallbackLanguage,
             bool logUnsupportedPayload)
         {
-            return CreateBlock(
-                payload,
-                sourceLanguage,
-                targetLanguage,
-                fallbackLanguage,
-                logUnsupportedPayload,
-                out _);
-        }
-
-        private static AutoTranslateBlock CreateBlock(
-            byte[] payload,
-            ClientLanguage? sourceLanguage,
-            ClientLanguage? targetLanguage,
-            ClientLanguage fallbackLanguage,
-            bool logUnsupportedPayload,
-            out bool hasKey)
-        {
-            hasKey = TryGetAutoTranslatePayloadKey(payload, out var key);
-            if (!hasKey)
+            if (!TryGetAutoTranslatePayloadKey(payload, out var key))
             {
                 if (logUnsupportedPayload)
                 {
@@ -294,34 +175,6 @@ namespace IronworksTranslator.Helpers.Extensions
             }
 
             resolved = false;
-            return AutoTranslateDictionary.FallbackText;
-        }
-
-        private static string ResolveReplacement(
-            ulong key,
-            ClientLanguage language,
-            ClientLanguage fallbackLanguage)
-        {
-            if (AutoTranslateDictionary.TryResolveWithFallback(
-                key,
-                language,
-                fallbackLanguage,
-                out var replacement,
-                out var resolvedLanguage))
-            {
-                if (resolvedLanguage != language)
-                {
-                    Log.Warning(
-                        "Auto-translate key 0x{Key:X} is missing for {Language}; using {FallbackLanguage} text.",
-                        key,
-                        language,
-                        resolvedLanguage);
-                }
-
-                return replacement;
-            }
-
-            Log.Warning("Unknown auto-translate key: 0x{Key:X}", key);
             return AutoTranslateDictionary.FallbackText;
         }
     }

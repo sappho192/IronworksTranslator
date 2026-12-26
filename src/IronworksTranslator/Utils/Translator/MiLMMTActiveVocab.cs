@@ -226,26 +226,6 @@ namespace IronworksTranslator.Utils.Translator
             bool isBaseSpecial,
             out bool inKorean,
             out bool inJapanese,
-            out bool inLatin)
-        {
-            ClassifyPiece(
-                tokenId,
-                piece,
-                isBaseSpecial,
-                out inKorean,
-                out inJapanese,
-                out inLatin,
-                out _,
-                out _,
-                out _);
-        }
-
-        internal static void ClassifyPiece(
-            int tokenId,
-            string piece,
-            bool isBaseSpecial,
-            out bool inKorean,
-            out bool inJapanese,
             out bool inLatin,
             out bool isUnusedToken,
             out bool containsHangul,

@@ -31,17 +31,5 @@ namespace IronworksTranslator.Utils
             var localizationProvider = LocalizationProviderFactory.GetInstance();
             return localizationProvider?.GetCulture() ?? CultureInfo.CurrentUICulture;
         }
-
-        public static string GetSpecificString(string key, string languageCode)
-        {
-            if (string.IsNullOrEmpty(key))
-            {
-                return string.Empty;
-            }
-
-            var localizationProvider = LocalizationProviderFactory.GetInstance();
-            var localizationSet = localizationProvider?.GetLocalizationSet(languageCode);
-            return localizationSet?[key] ?? key;
-        }
     }
 }

@@ -9,26 +9,25 @@ namespace IronworksTranslator.Tests.Helpers;
 
 public class ByteArrayExtensionTests
 {
-    [Fact]
-    public void ExtractAutoTranslate_ReturnsPayloadsFromValidBlocks()
-    {
-        byte[] rawMessage = [0x41, 0x02, 0x2E, 0x03, 0x02, 0xCA, 0x03, 0x42];
-
-        var result = rawMessage.ExtractAutoTranslate();
-
-        var block = Assert.Single(result);
-        Assert.Equal([0x02, 0xCA], block);
-    }
-
     [Theory]
     [InlineData(new byte[] { 0x02 })]
     [InlineData(new byte[] { 0x02, 0x2E })]
     [InlineData(new byte[] { 0x02, 0x2E, 0x00, 0x03 })]
     [InlineData(new byte[] { 0x02, 0x2E, 0x04, 0x02, 0xCA, 0x03 })]
     [InlineData(new byte[] { 0x02, 0x2E, 0x03, 0x02, 0xCA, 0x00 })]
-    public void ExtractAutoTranslate_IgnoresMalformedBlocks(byte[] rawMessage)
+    [InlineData(new byte[] { 0x48, 0x65, 0x6C, 0x6C, 0x6F })]
+    public void DecodeAutoTranslateAll_IgnoresMalformedOrPlainBytesWithoutAutoTranslate(byte[] bodyBytes)
     {
-        Assert.Empty(rawMessage.ExtractAutoTranslate());
+        var rawMessage = BuildSayMessage(bodyBytes);
+
+        var (marker, source, target) = rawMessage.DecodeAutoTranslateAll(
+            ClientLanguage.English,
+            ClientLanguage.Korean);
+
+        Assert.False(marker.HasAutoTranslate);
+        Assert.Empty(marker.Blocks);
+        Assert.Same(marker, source);
+        Assert.Same(marker, target);
     }
 
     [Theory]
@@ -84,7 +83,7 @@ public class ByteArrayExtensionTests
     {
         var rawMessage = BuildSayMessage(CreateAutoTranslateBlock(0x02, 0xCA));
 
-        var markerDecode = rawMessage.DecodeAutoTranslateMarker(
+        var (markerDecode, _, _) = rawMessage.DecodeAutoTranslateAll(
             ClientLanguage.English,
             ClientLanguage.Korean);
 
@@ -98,7 +97,7 @@ public class ByteArrayExtensionTests
             Encoding.UTF8.GetBytes("Hello "),
             CreateAutoTranslateBlock(0x02, 0xCA));
 
-        var markerDecode = rawMessage.DecodeAutoTranslateMarker(
+        var (markerDecode, _, _) = rawMessage.DecodeAutoTranslateAll(
             ClientLanguage.English,
             ClientLanguage.Korean);
 
@@ -106,20 +105,21 @@ public class ByteArrayExtensionTests
     }
 
     [Fact]
-    public void DecodeAutoTranslate_UsesChannelLanguageFallbackForKnownKeyMissingInTargetLanguage()
+    public void DecodeAutoTranslateAll_UsesChannelLanguageFallbackForKnownKeyMissingInTargetLanguage()
     {
         var rawMessage = BuildSayMessage(CreateAutoTranslateBlock(0x14, 0xF2, 0x06, 0x29));
 
-        var result = rawMessage.DecodeAutoTranslate(
-            ClientLanguage.Korean,
+        var (_, source, target) = rawMessage.DecodeAutoTranslateAll(
             ClientLanguage.Japanese,
-            ClientLanguage.Korean,
-            ClientLanguage.Japanese);
+            ClientLanguage.Korean);
 
-        var block = Assert.Single(result.Blocks);
+        var block = Assert.Single(target.Blocks);
         Assert.Equal(
             "\u30B3\u30DF\u30E5\u30CB\u30C6\u30A3\u30D5\u30A1\u30A4\u30F3\u30C0\u30FC",
-            result.DecodedChat.Line.RemoveBefore(":"));
+            ChatWindowViewModel.GetBodyFromLine(source.DecodedChat.Line));
+        Assert.Equal(
+            "\u30B3\u30DF\u30E5\u30CB\u30C6\u30A3\u30D5\u30A1\u30A4\u30F3\u30C0\u30FC",
+            ChatWindowViewModel.GetBodyFromLine(target.DecodedChat.Line));
         Assert.True(block.SourceResolved);
         Assert.True(block.TargetResolved);
         Assert.Equal(
@@ -128,24 +128,23 @@ public class ByteArrayExtensionTests
     }
 
     [Fact]
-    public void DecodeAutoTranslate_UsesFallbackForUnknownKeys()
+    public void DecodeAutoTranslateAll_UsesFallbackForUnknownKeys()
     {
         var rawMessage = BuildSayMessage(CreateAutoTranslateBlock(0xFF, 0xFF, 0xFF));
 
-        var result = rawMessage.DecodeAutoTranslate(
-            ClientLanguage.Korean,
+        var (_, source, target) = rawMessage.DecodeAutoTranslateAll(
             ClientLanguage.English,
-            ClientLanguage.Korean,
-            ClientLanguage.English);
+            ClientLanguage.Korean);
 
-        var block = Assert.Single(result.Blocks);
-        Assert.Equal(AutoTranslateDictionary.FallbackText, result.DecodedChat.Line.RemoveBefore(":"));
+        var block = Assert.Single(target.Blocks);
+        Assert.Equal(AutoTranslateDictionary.FallbackText, ChatWindowViewModel.GetBodyFromLine(source.DecodedChat.Line));
+        Assert.Equal(AutoTranslateDictionary.FallbackText, ChatWindowViewModel.GetBodyFromLine(target.DecodedChat.Line));
         Assert.False(block.SourceResolved);
         Assert.False(block.TargetResolved);
     }
 
     [Fact]
-    public void DecodeAutoTranslateAll_MatchesIndividualMarkerSourceAndTargetDecodes()
+    public void DecodeAutoTranslateAll_DecodesMarkerSourceAndTargetLiteralsInSinglePass()
     {
         var rawMessage = BuildSayMessage(
             Encoding.UTF8.GetBytes("Hi "),
@@ -155,25 +154,17 @@ public class ByteArrayExtensionTests
         var (markerCombined, sourceCombined, targetCombined) = rawMessage.DecodeAutoTranslateAll(
             ClientLanguage.English,
             ClientLanguage.Korean);
-        var marker = rawMessage.DecodeAutoTranslateMarker(
-            ClientLanguage.English,
-            ClientLanguage.Korean);
-        var source = rawMessage.DecodeAutoTranslate(
-            ClientLanguage.English,
-            ClientLanguage.English,
-            ClientLanguage.Korean,
-            ClientLanguage.English);
-        var target = rawMessage.DecodeAutoTranslate(
-            ClientLanguage.Korean,
-            ClientLanguage.English,
-            ClientLanguage.Korean,
-            ClientLanguage.English);
 
         Assert.True(markerCombined.HasAutoTranslate);
-        Assert.Equal(marker.DecodedChat.Line, markerCombined.DecodedChat.Line);
-        Assert.Equal(source.DecodedChat.Line, sourceCombined.DecodedChat.Line);
-        Assert.Equal(target.DecodedChat.Line, targetCombined.DecodedChat.Line);
-        Assert.Single(markerCombined.Blocks);
+        Assert.Equal("Hi [定型文] !", ChatWindowViewModel.GetBodyFromLine(markerCombined.DecodedChat.Line));
+        Assert.Equal("Hi Nice to meet you. !", ChatWindowViewModel.GetBodyFromLine(sourceCombined.DecodedChat.Line));
+        Assert.Equal("Hi 처음 뵙겠습니다. !", ChatWindowViewModel.GetBodyFromLine(targetCombined.DecodedChat.Line));
+        var block = Assert.Single(markerCombined.Blocks);
+        Assert.Equal(0x2CAUL, block.PayloadKey);
+        Assert.True(block.SourceResolved);
+        Assert.True(block.TargetResolved);
+        Assert.Equal("Nice to meet you.", block.SourceText);
+        Assert.Equal("처음 뵙겠습니다.", block.TargetText);
     }
 
     [Fact]

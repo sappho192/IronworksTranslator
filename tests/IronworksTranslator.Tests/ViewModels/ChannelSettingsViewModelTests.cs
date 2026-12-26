@@ -1,12 +1,14 @@
 using IronworksTranslator.Models;
 using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Settings;
+using IronworksTranslator.Tests.TestSupport;
 using IronworksTranslator.ViewModels.Pages;
 using System.Windows;
 using System.Windows.Media;
 
 namespace IronworksTranslator.Tests.ViewModels;
 
+[Collection(GlobalSettingsStateCollection.Name)]
 public class ChannelSettingsViewModelTests
 {
     [Fact]

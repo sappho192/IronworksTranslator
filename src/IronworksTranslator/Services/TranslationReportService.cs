@@ -35,7 +35,7 @@ namespace IronworksTranslator.Services
             TranslationText translationText,
             CancellationToken cancellationToken = default)
         {
-            if (translationText == null || string.IsNullOrWhiteSpace(translationText.OriginalText))
+            if (!TranslationReportViewModel.CanReport(translationText))
             {
                 return;
             }

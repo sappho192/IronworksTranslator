@@ -5,6 +5,7 @@ namespace IronworksTranslator.Utils.Translator
     public static class GlossaryHintParser
     {
         public const int MaxTerms = 20;
+        public const int MaxTermLength = 120;
 
         private static readonly string[] Separators = ["->", "=>", "→", ":"];
 
@@ -62,7 +63,10 @@ namespace IronworksTranslator.Utils.Translator
 
                 source = line[..index].Trim();
                 target = line[(index + separator.Length)..].Trim();
-                if (!string.IsNullOrWhiteSpace(source) && !string.IsNullOrWhiteSpace(target))
+                if (!string.IsNullOrWhiteSpace(source)
+                    && !string.IsNullOrWhiteSpace(target)
+                    && source.Length <= MaxTermLength
+                    && target.Length <= MaxTermLength)
                 {
                     return true;
                 }
