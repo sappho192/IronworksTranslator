@@ -2,26 +2,6 @@
 {
     public static class StringExtension
     {
-        public static string RemoveAfter(this string value, string character)
-        {
-            int index = value.IndexOf(character, StringComparison.Ordinal);
-            if (index > 0)
-            {
-                value = value[..index];
-            }
-            return value;
-        }
-
-        public static string RemoveBefore(this string value, string character)
-        {
-            int index = value.IndexOf(character, StringComparison.Ordinal);
-            if (index > 0)
-            {
-                value = value[(index + character.Length)..];
-            }
-            return value;
-        }
-
         public static bool HasKorean(this string sentence)
         {
             // (Complete character || Consonant, Vowel)

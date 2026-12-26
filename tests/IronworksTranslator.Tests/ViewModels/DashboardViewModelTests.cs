@@ -1,53 +1,13 @@
 using CommunityToolkit.Mvvm.Messaging;
 using IronworksTranslator.Models.Settings;
+using IronworksTranslator.Tests.TestSupport;
 using IronworksTranslator.ViewModels.Pages;
-using IronworksTranslator.Views.Windows;
 
 namespace IronworksTranslator.Tests.ViewModels;
 
+[Collection(GlobalSettingsStateCollection.Name)]
 public class DashboardViewModelTests
 {
-    [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    public void ShouldAllowWindowClose_AllowsClosingOnlyDuringShutdown(
-        bool isShutdownRequested,
-        bool dispatcherHasShutdownStarted,
-        bool expected)
-    {
-        Assert.Equal(
-            expected,
-            DialogueWindow.ShouldAllowWindowClose(isShutdownRequested, dispatcherHasShutdownStarted));
-    }
-
-    [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    public void IsDialogueWindowEffectivelyVisible_CombinesVisibilityAndChatRouting(
-        bool dialogueWindowVisible,
-        bool showDialogueInChat,
-        bool expected)
-    {
-        using var _ = IronworksSettings.SuppressAutoSave();
-        var uiSettings = new UISettings { DialogueWindowVisible = dialogueWindowVisible };
-        var chatUiSettings = new ChatUISettings { ShowDialogueInChat = showDialogueInChat };
-        try
-        {
-            Assert.Equal(
-                expected,
-                DialogueWindow.IsDialogueWindowEffectivelyVisible(uiSettings, chatUiSettings));
-        }
-        finally
-        {
-            WeakReferenceMessenger.Default.UnregisterAll(uiSettings);
-            WeakReferenceMessenger.Default.UnregisterAll(chatUiSettings);
-        }
-    }
-
     [Fact]
     public async Task ToggleDialogueWindowOn_WhenDialogueInChatEnabled_AndConfirmed_DisablesInChatAndShowsWindow()
     {
@@ -58,7 +18,7 @@ public class DashboardViewModelTests
         settings.ChatUiSettings!.ShowDialogueInChat = true;
         IronworksSettings.Instance = settings;
 
-        using var dashboard = new DashboardViewModel(settings.UiSettings, settings.ChatUiSettings);
+        using var dashboard = new DashboardViewModel();
         using var settingsViewModel = new SettingsViewModel(null!);
         try
         {
@@ -104,7 +64,7 @@ public class DashboardViewModelTests
         settings.ChatUiSettings!.ShowDialogueInChat = true;
         IronworksSettings.Instance = settings;
 
-        using var dashboard = new DashboardViewModel(settings.UiSettings, settings.ChatUiSettings);
+        using var dashboard = new DashboardViewModel();
         try
         {
             Assert.False(dashboard.IsDialogueWindowVisible);
@@ -147,7 +107,7 @@ public class DashboardViewModelTests
         settings.ChatUiSettings!.ShowDialogueInChat = false;
         IronworksSettings.Instance = settings;
 
-        using var dashboard = new DashboardViewModel(settings.UiSettings, settings.ChatUiSettings);
+        using var dashboard = new DashboardViewModel();
         try
         {
             var confirmCalls = 0;
@@ -204,7 +164,7 @@ public class DashboardViewModelTests
         settings.ChatUiSettings!.ShowDialogueInChat = false;
         IronworksSettings.Instance = settings;
 
-        using var dashboard = new DashboardViewModel(settings.UiSettings, settings.ChatUiSettings);
+        using var dashboard = new DashboardViewModel();
         using var settingsViewModel = new SettingsViewModel(null!);
         try
         {
@@ -239,7 +199,7 @@ public class DashboardViewModelTests
         settings.ChatUiSettings!.ShowDialogueInChat = false;
         IronworksSettings.Instance = settings;
 
-        using var dashboard = new DashboardViewModel(settings.UiSettings, settings.ChatUiSettings);
+        using var dashboard = new DashboardViewModel();
         try
         {
             Assert.True(dashboard.IsDialogueWindowVisible);

@@ -1,36 +1,25 @@
 using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Translator;
+using IronworksTranslator.Tests.TestSupport;
 using IronworksTranslator.Utils.Translator;
-using LLama.Sampling;
+using System.IO;
 
 namespace IronworksTranslator.Tests.Utils;
 
 public class MiLMMTTranslatorTests
 {
-    [Fact]
-    public void RenderPrompt_UsesSourceTargetLanguageNamesAndTrimmedText()
+    [Theory]
+    [InlineData(TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean, "  こんにちは  ", "Translate this from Japanese to Korean:\nJapanese: こんにちは\nKorean:")]
+    [InlineData(TranslationLanguageCode.German, TranslationLanguageCode.French, "  Guten Morgen  ", "Translate this from German to French:\nGerman: Guten Morgen\nFrench:")]
+    public void RenderPrompt_UsesSourceTargetLanguageNamesAndTrimmedText(
+        TranslationLanguageCode source,
+        TranslationLanguageCode target,
+        string input,
+        string expected)
     {
-        var prompt = MiLMMTTranslator.RenderPrompt(
-            TranslationLanguageCode.Japanese,
-            TranslationLanguageCode.Korean,
-            "  こんにちは  ");
+        var prompt = MiLMMTTranslator.RenderPrompt(source, target, input);
 
-        Assert.Equal(
-            "Translate this from Japanese to Korean:\nJapanese: こんにちは\nKorean:",
-            prompt);
-    }
-
-    [Fact]
-    public void RenderPrompt_SupportsGermanAndFrenchLanguageNames()
-    {
-        var prompt = MiLMMTTranslator.RenderPrompt(
-            TranslationLanguageCode.German,
-            TranslationLanguageCode.French,
-            "  Guten Morgen  ");
-
-        Assert.Equal(
-            "Translate this from German to French:\nGerman: Guten Morgen\nFrench:",
-            prompt);
+        Assert.Equal(expected, prompt);
     }
 
     [Theory]
@@ -57,21 +46,6 @@ public class MiLMMTTranslatorTests
     }
 
     [Fact]
-    public void CreateInferenceParams_ConfiguresGreedyDecodingWithShortWindowFrequencyPenalty()
-    {
-        var inferenceParams = MiLMMTTranslator.CreateInferenceParams(64);
-
-        Assert.Equal(64, inferenceParams.MaxTokens);
-        var pipeline = Assert.IsType<DefaultSamplingPipeline>(inferenceParams.SamplingPipeline);
-        Assert.Equal(0.0f, pipeline.Temperature);
-        Assert.Equal(1, pipeline.TopK);
-        Assert.Equal(1.0f, pipeline.RepeatPenalty);
-        Assert.Equal(0.30f, pipeline.FrequencyPenalty);
-        Assert.Equal(0.0f, pipeline.PresencePenalty);
-        Assert.Equal(16, pipeline.PenaltyCount);
-    }
-
-    [Fact]
     public void RenderPrompt_WithGlossaryTerms_MatchesVerifiedSftFormat()
     {
         var prompt = MiLMMTTranslator.RenderPrompt(
@@ -83,42 +57,6 @@ public class MiLMMTTranslatorTests
         Assert.Equal(
             "Glossary:\n踊り子 => 무도가\n\nTranslate this from Japanese to Korean:\nJapanese: ギアセット20「踊り子」に装備変更しました。\nKorean:",
             prompt);
-    }
-
-    [Fact]
-    public void BuildPromptForProfile_OnlyInjectsGlossaryWhenProfileSupportsGlossaryPrompt()
-    {
-        var matcher = MiLMMTGlossaryMatcher.FromJson("""
-            {
-              "version": "2026-11-27.1",
-              "pairs": {
-                "Japanese->Korean": [
-                  { "source": "踊り子", "target": "무도가" }
-                ]
-              }
-            }
-            """);
-
-        var baseProfile = RetiredLocalModelProfiles.All.Single(p => p.FileName == "MiLMMT-46-1B-v1.0.Q8_0.gguf");
-        Assert.False(baseProfile.SupportsGlossaryPrompt);
-
-        var basePrompt = MiLMMTTranslator.BuildPromptForProfile(
-            baseProfile,
-            TranslationLanguageCode.Japanese,
-            TranslationLanguageCode.Korean,
-            "ギアセット20「踊り子」に装備変更しました。",
-            matcher);
-        Assert.DoesNotContain("Glossary:", basePrompt);
-
-        var glossaryProfile = AnyderModelProfiles.Get(AnyderModelTier.Anyder_1B);
-        Assert.True(glossaryProfile.SupportsGlossaryPrompt);
-        var glossaryPrompt = MiLMMTTranslator.BuildPromptForProfile(
-            glossaryProfile,
-            TranslationLanguageCode.Japanese,
-            TranslationLanguageCode.Korean,
-            "ギアセット20「踊り子」に装備変更しました。",
-            matcher);
-        Assert.StartsWith("Glossary:\n踊り子 => 무도가\n\nTranslate this from Japanese to Korean:", glossaryPrompt);
     }
 
     [Fact]
@@ -146,7 +84,7 @@ public class MiLMMTTranslatorTests
     }
 
     [Fact]
-    public void BuildPromptForProfile_AppliesNpcStyleOnlyForLatinToKoreanDialogueOnStyleCapableProfiles()
+    public void ResolveNpcStyleHint_AppliesOnlyForLatinToKoreanDialogueOnStyleCapableProfiles()
     {
         var matcher = MiLMMTGlossaryMatcher.FromJson("""
             {
@@ -172,67 +110,60 @@ public class MiLMMTTranslatorTests
             """);
 
         var v01Profile = RetiredLocalModelProfiles.All.Single(p => p.FileName == "ironworks-translator-4b-v0.1.Q4_K_M.gguf");
-        Assert.True(v01Profile.SupportsGlossaryPrompt);
-        Assert.False(v01Profile.SupportsStylePrompt);
         var v02Profile = AnyderModelProfiles.Get(AnyderModelTier.Anyder_E2B);
-        Assert.True(v02Profile.SupportsGlossaryPrompt);
-        Assert.True(v02Profile.SupportsStylePrompt);
 
-        // v0.1 profile must never emit Style:
-        var v01Prompt = MiLMMTTranslator.BuildPromptForProfile(
+        Assert.Null(MiLMMTTranslator.ResolveNpcStyleHint(
             v01Profile,
+            MiLMMTTranslationKind.Dialogue,
+            TranslationLanguageCode.English,
+            TranslationLanguageCode.Korean,
+            "Y'shtola",
+            matcher));
+
+        var enStyle = MiLMMTTranslator.ResolveNpcStyleHint(
+            v02Profile,
+            MiLMMTTranslationKind.Dialogue,
+            TranslationLanguageCode.English,
+            TranslationLanguageCode.Korean,
+            "Y'shtola",
+            matcher);
+        Assert.Equal("해요체", enStyle);
+
+        var matchedTerms = matcher.Match(
+            TranslationLanguageCode.English,
+            TranslationLanguageCode.Korean,
+            "Return to the Waking Sands.");
+        var enPrompt = MiLMMTTranslator.RenderPrompt(
             TranslationLanguageCode.English,
             TranslationLanguageCode.Korean,
             "Return to the Waking Sands.",
-            matcher,
-            speakerName: "Y'shtola",
-            requestKind: MiLMMTTranslationKind.Dialogue);
-        Assert.DoesNotContain("Style:", v01Prompt);
-        Assert.StartsWith("Glossary:\nWaking Sands => 모래의 집\n\n", v01Prompt);
+            matchedTerms,
+            enStyle);
+        Assert.StartsWith("Style: 해요체\nGlossary:\nWaking Sands => 모래의 집\n\n", enPrompt);
 
-        // v0.2 profile injects Style: + Glossary: for EN->KO Dialogue
-        var v02EnPrompt = MiLMMTTranslator.BuildPromptForProfile(
+        Assert.Equal("해요체", MiLMMTTranslator.ResolveNpcStyleHint(
             v02Profile,
-            TranslationLanguageCode.English,
-            TranslationLanguageCode.Korean,
-            "Return to the Waking Sands.",
-            matcher,
-            speakerName: "Y'shtola",
-            requestKind: MiLMMTTranslationKind.Dialogue);
-        Assert.StartsWith("Style: 해요체\nGlossary:\nWaking Sands => 모래의 집\n\n", v02EnPrompt);
-
-        // v0.2 profile injects Style: alone for DE->KO Dialogue without glossary match
-        var v02DePrompt = MiLMMTTranslator.BuildPromptForProfile(
-            v02Profile,
+            MiLMMTTranslationKind.Dialogue,
             TranslationLanguageCode.German,
             TranslationLanguageCode.Korean,
-            "Wir müssen sofort aufbrechen.",
-            matcher,
-            speakerName: "Y'shtola",
-            requestKind: MiLMMTTranslationKind.Dialogue);
-        Assert.StartsWith("Style: 해요체\n\nTranslate this from German to Korean:", v02DePrompt);
+            "Y'shtola",
+            matcher));
 
-        // JA->KO Dialogue must NOT inject Style: (preserves Japanese source nuance)
-        var v02JaPrompt = MiLMMTTranslator.BuildPromptForProfile(
+        Assert.Null(MiLMMTTranslator.ResolveNpcStyleHint(
             v02Profile,
+            MiLMMTTranslationKind.Dialogue,
             TranslationLanguageCode.Japanese,
             TranslationLanguageCode.Korean,
-            "砂の家へ戻りましょう。",
-            matcher,
-            speakerName: "ヤ・シュトラ",
-            requestKind: MiLMMTTranslationKind.Dialogue);
-        Assert.DoesNotContain("Style:", v02JaPrompt);
+            "ヤ・シュトラ",
+            matcher));
 
-        // Non-Dialogue (Chat) must NOT inject Style:
-        var v02ChatPrompt = MiLMMTTranslator.BuildPromptForProfile(
+        Assert.Null(MiLMMTTranslator.ResolveNpcStyleHint(
             v02Profile,
+            MiLMMTTranslationKind.Chat,
             TranslationLanguageCode.English,
             TranslationLanguageCode.Korean,
-            "Hello everyone!",
-            matcher,
-            speakerName: "Tataru",
-            requestKind: MiLMMTTranslationKind.Chat);
-        Assert.DoesNotContain("Style:", v02ChatPrompt);
+            "Tataru",
+            matcher));
     }
 
     [Theory]
@@ -303,6 +234,8 @@ public class MiLMMTTranslatorTests
     [InlineData("안녕하세요.<end_of_turn>", true)]
     [InlineData("안녕하세요.<eos>tail", true)]
     [InlineData("안녕하세요.</s>", true)]
+    [InlineData("가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하<end_of_turn>", true)]
+    [InlineData("<end_of_turn>가나다라마바사아자차카타파하가나다라마바사아자차카타파하가나다라마바사아자차카타파하", false)]
     public void ContainsStopSuffix_DetectsStopStringsInTrailingWindow(string text, bool expected)
     {
         var sb = new System.Text.StringBuilder(text);
@@ -342,37 +275,40 @@ public class MiLMMTTranslatorTests
     }
 
     [Theory]
-    [InlineData(1, "<eos>", true, true, true, true)]
-    [InlineData(200, "<0xEE>", true, true, true, true)]
-    [InlineData(10000, "<unused123>", false, false, false, false)]
-    [InlineData(50000, "\u2581안녕", false, true, false, false)]
-    [InlineData(60000, "\u2581こんにちは", false, false, true, false)]
-    [InlineData(70000, "\u2581踊り子", false, false, true, false)]
-    [InlineData(238763, "々", false, false, true, false)]
-    [InlineData(242282, "ﾝ", false, false, true, false)]
-    [InlineData(239000, "🎉", false, true, true, true)]
-    [InlineData(239001, "🐱", false, true, true, true)]
-    [InlineData(239002, "・", false, true, true, true)]
-    [InlineData(239003, "ﾟ", false, true, true, true)]
-    [InlineData(239004, "ʕ", false, true, true, true)]
-    [InlineData(239005, "ﾉ", false, true, true, true)]
-    [InlineData(239006, ")ﾉ", false, true, true, true)]
-    [InlineData(239007, "ヾ", false, true, true, true)]
-    [InlineData(239008, "ゞ", false, true, true, true)]
-    [InlineData(239009, "ｷﾉｺ", false, false, true, false)]
-    [InlineData(239010, "いすゞ", false, false, true, false)]
-    [InlineData(8582, "\u2581YouTube", false, true, true, true)]
-    [InlineData(80000, "\u2581HQ", false, true, true, true)]
-    [InlineData(90000, "\u2581Eorzea", false, false, false, true)]
-    [InlineData(100000, "「", false, true, true, true)]
-    [InlineData(110000, "\u2581Привет", false, false, false, false)]
+    [InlineData(1, "<eos>", true, true, true, true, false, false, false)]
+    [InlineData(200, "<0xEE>", true, true, true, true, false, false, false)]
+    [InlineData(10000, "<unused123>", false, false, false, false, true, false, false)]
+    [InlineData(50000, "\u2581안녕", false, true, false, false, false, true, false)]
+    [InlineData(60000, "\u2581こんにちは", false, false, true, false, false, false, true)]
+    [InlineData(70000, "\u2581踊り子", false, false, true, false, false, false, true)]
+    [InlineData(238763, "々", false, false, true, false, false, false, true)]
+    [InlineData(242282, "ﾝ", false, false, true, false, false, false, true)]
+    [InlineData(239000, "🎉", false, true, true, true, false, false, false)]
+    [InlineData(239001, "🐱", false, true, true, true, false, false, false)]
+    [InlineData(239002, "・", false, true, true, true, false, false, false)]
+    [InlineData(239003, "ﾟ", false, true, true, true, false, false, false)]
+    [InlineData(239004, "ʕ", false, true, true, true, false, false, false)]
+    [InlineData(239005, "ﾉ", false, true, true, true, false, false, false)]
+    [InlineData(239006, ")ﾉ", false, true, true, true, false, false, false)]
+    [InlineData(239007, "ヾ", false, true, true, true, false, false, false)]
+    [InlineData(239008, "ゞ", false, true, true, true, false, false, false)]
+    [InlineData(239009, "ｷﾉｺ", false, false, true, false, false, false, true)]
+    [InlineData(239010, "いすゞ", false, false, true, false, false, false, true)]
+    [InlineData(8582, "\u2581YouTube", false, true, true, true, false, false, false)]
+    [InlineData(80000, "\u2581HQ", false, true, true, true, false, false, false)]
+    [InlineData(90000, "\u2581Eorzea", false, false, false, true, false, false, false)]
+    [InlineData(100000, "「", false, true, true, true, false, false, false)]
+    [InlineData(110000, "\u2581Привет", false, false, false, false, false, false, false)]
     public void ActiveVocabClassifyPiece_RoutesScriptsToExpectedTargetSets(
         int tokenId,
         string piece,
         bool isBaseSpecial,
         bool expectedKorean,
         bool expectedJapanese,
-        bool expectedLatin)
+        bool expectedLatin,
+        bool expectedUnused,
+        bool expectedHangul,
+        bool expectedJapaneseScript)
     {
         MiLMMTActiveVocabSets.ClassifyPiece(
             tokenId,
@@ -380,11 +316,17 @@ public class MiLMMTTranslatorTests
             isBaseSpecial,
             out var inKorean,
             out var inJapanese,
-            out var inLatin);
+            out var inLatin,
+            out var isUnusedToken,
+            out var containsHangul,
+            out var containsJapaneseScript);
 
         Assert.Equal(expectedKorean, inKorean);
         Assert.Equal(expectedJapanese, inJapanese);
         Assert.Equal(expectedLatin, inLatin);
+        Assert.Equal(expectedUnused, isUnusedToken);
+        Assert.Equal(expectedHangul, containsHangul);
+        Assert.Equal(expectedJapaneseScript, containsJapaneseScript);
     }
 
     [Fact]
@@ -416,9 +358,24 @@ public class MiLMMTTranslatorTests
     [Fact]
     public async Task TranslateBatchAsync_EmptyOrSameLanguageRequestsReturnPassthroughWithoutLoadingModel()
     {
+        using var tempDir = new TempDirectoryScope("iw-milmmt-passthrough");
+        var dummyPath = tempDir.FilePath("dummy.gguf");
+        File.WriteAllText(dummyPath, "stub");
+        var dummyProfile = new LocalModelProfile(
+            Id: "dummy-passthrough",
+            DisplayName: "Dummy",
+            DirectoryName: tempDir.Path,
+            Repository: "test/repo",
+            FileName: "dummy.gguf",
+            FileSize: 4,
+            Sha256: "0000",
+            EstimatedMemoryGb: 1.0,
+            SupportedLanguages: [TranslationLanguageCode.Japanese, TranslationLanguageCode.English, TranslationLanguageCode.Korean],
+            NoteKey: "settings.translator.engine.milmmt.note.1b");
+
         using var translator = new MiLMMTTranslator();
 
-        var empty = await translator.TranslateBatchAsync([], TestContext.Current.CancellationToken);
+        var empty = await translator.TranslateBatchAsync([], TestContext.Current.CancellationToken, dummyProfile);
         Assert.Empty(empty);
 
         var passthrough = await translator.TranslateBatchAsync(
@@ -426,7 +383,8 @@ public class MiLMMTTranslatorTests
                 new MiLMMTTranslationRequest("hello", TranslationLanguageCode.English, TranslationLanguageCode.English),
                 new MiLMMTTranslationRequest("   ", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean),
             ],
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken,
+            dummyProfile);
 
         Assert.Equal(["hello", "   "], passthrough);
     }

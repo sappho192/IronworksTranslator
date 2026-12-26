@@ -15,8 +15,8 @@ namespace IronworksTranslator.Views.Dialogs
 
         // Start typing in the editable suggestion instead of wherever the dialog puts initial focus.
         // The default (Primary) button takes Enter unless the focused control accepts returns, and
-        // WPF-UI 4.x (master since #92; this branch still pins 3.1.1) focuses the first focusable
-        // control in the content on load, which would be the read-only source box.
+        // WPF-UI 4.x focuses the first focusable control in the content on load, which would be the
+        // read-only source box.
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             Loaded -= OnLoaded;

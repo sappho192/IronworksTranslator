@@ -36,7 +36,8 @@ namespace IronworksTranslator.Utils.UI
             var effectiveWidth = double.IsNaN(windowWidth) || windowWidth <= 0 ? 100 : windowWidth;
             var effectiveHeight = double.IsNaN(windowHeight) || windowHeight <= 0 ? 100 : windowHeight;
             var windowRect = new Rect(savedLeft, savedTop, effectiveWidth, effectiveHeight);
-            return screenWorkingArea.IntersectsWith(windowRect);
+            var intersection = Rect.Intersect(screenWorkingArea, windowRect);
+            return !intersection.IsEmpty && intersection.Width > 0 && intersection.Height > 0;
         }
 
         public static void RestoreWindowPosition(

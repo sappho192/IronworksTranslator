@@ -53,15 +53,17 @@ public class TranslatorFallbackPolicyTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new CloudTranslatorFailureTracker(0));
     }
 
-    [Fact]
-    public void Decide_PapagoDownWithoutDeepLKeysOrModel_DownloadsLightweight1BModel()
+    [Theory]
+    [InlineData(AnyderModelTier.Anyder_E2B)]
+    [InlineData(AnyderModelTier.Anyder_E4B)]
+    public void Decide_PapagoDownWithoutDeepLKeysOrModel_DownloadsLightweight1BModel(AnyderModelTier configuredTier)
     {
         var decision = TranslatorFallbackPolicy.Decide(
             TranslatorEngine.Papago,
             TranslatorEngine.Papago,
             Unavailable(TranslatorEngine.Papago),
             deeplApiKeyCount: 0,
-            AnyderE2B,
+            AnyderModelProfiles.Get(configuredTier),
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.DownloadLocalModel, decision.Kind);
@@ -163,22 +165,6 @@ public class TranslatorFallbackPolicyTests
             Downloaded());
 
         Assert.Equal(TranslatorFallbackActionKind.None, decision.Kind);
-    }
-
-    [Fact]
-    public void Decide_LargeSelectedModelMissing_DownloadsDefault1BInstead()
-    {
-        var decision = TranslatorFallbackPolicy.Decide(
-            TranslatorEngine.Papago,
-            TranslatorEngine.Papago,
-            Unavailable(TranslatorEngine.Papago),
-            deeplApiKeyCount: 0,
-            AnyderE4B,
-            Downloaded());
-
-        Assert.Equal(TranslatorFallbackActionKind.DownloadLocalModel, decision.Kind);
-        Assert.Equal(TranslatorEngine.Anyder, decision.Engine);
-        Assert.Equal(Anyder1B, decision.Profile);
     }
 
     [Fact]

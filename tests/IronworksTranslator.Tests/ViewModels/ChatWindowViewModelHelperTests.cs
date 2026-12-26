@@ -9,6 +9,8 @@ public class ChatWindowViewModelHelperTests
 {
     [Theory]
     [InlineData("Author: body", "Author")]
+    [InlineData("Author: meet at 12:30", "Author")]
+    [InlineData(":leading", "")]
     [InlineData("No delimiter", "")]
     [InlineData("", "")]
     public void GetAuthorFromLine_ReturnsTextBeforeColon(string line, string expected)
@@ -18,6 +20,8 @@ public class ChatWindowViewModelHelperTests
 
     [Theory]
     [InlineData("Author: body", "body")]
+    [InlineData("Author: meet at 12:30", "meet at 12:30")]
+    [InlineData(":leading", ":leading")]
     [InlineData("No delimiter", "No delimiter")]
     [InlineData("", "")]
     public void GetBodyFromLine_ReturnsTextAfterColon(string line, string expected)
@@ -29,6 +33,8 @@ public class ChatWindowViewModelHelperTests
     [InlineData("Author: waves hello", "waves hello")]
     [InlineData("Author waves hello", "waves hello")]
     [InlineData("Author：waves hello", "waves hello")]
+    [InlineData("AuthorTonberry waves hello", "waves hello")]
+    [InlineData("Author", "")]
     [InlineData("Someone else waves", "Someone else waves")]
     public void StripAuthorPrefix_RemovesKnownAuthorPrefix(string value, string expected)
     {
@@ -58,24 +64,19 @@ public class ChatWindowViewModelHelperTests
         Assert.Equal("decoded body", result);
     }
 
-    [Fact]
-    public void ResolveEmoteSourceLanguage_UsesEnglishForPureEnglishEmotes()
+    [Theory]
+    [InlineData("waves hello", ClientLanguage.Japanese, ClientLanguage.English)]
+    [InlineData("こんにちは hello", ClientLanguage.Japanese, ClientLanguage.Japanese)]
+    [InlineData("안녕 hello", ClientLanguage.Japanese, ClientLanguage.Japanese)]
+    [InlineData("123 !!!", ClientLanguage.Japanese, ClientLanguage.Japanese)]
+    public void ResolveEmoteSourceLanguage_UsesEnglishOnlyForPureEnglishEmotes(
+        string sentence,
+        ClientLanguage configuredLanguage,
+        ClientLanguage expected)
     {
-        var result = ChatWindowViewModel.ResolveEmoteSourceLanguage(
-            "waves hello",
-            ClientLanguage.Japanese);
+        var result = ChatWindowViewModel.ResolveEmoteSourceLanguage(sentence, configuredLanguage);
 
-        Assert.Equal(ClientLanguage.English, result);
-    }
-
-    [Fact]
-    public void ResolveEmoteSourceLanguage_KeepsConfiguredLanguageWhenSentenceContainsJapanese()
-    {
-        var result = ChatWindowViewModel.ResolveEmoteSourceLanguage(
-            "こんにちは hello",
-            ClientLanguage.Japanese);
-
-        Assert.Equal(ClientLanguage.Japanese, result);
+        Assert.Equal(expected, result);
     }
 
     [Fact]

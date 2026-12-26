@@ -16,11 +16,6 @@ namespace IronworksTranslator.Helpers.Extensions
                 ?? value.ToString();
         }
 
-        public static T GetValueFromDescription<T>(string description) where T : Enum
-        {
-            return (T)GetValueFromDescription(typeof(T), description);
-        }
-
         public static object GetValueFromDescription(Type enumType, string description)
         {
             var effectiveType = Nullable.GetUnderlyingType(enumType) ?? enumType;

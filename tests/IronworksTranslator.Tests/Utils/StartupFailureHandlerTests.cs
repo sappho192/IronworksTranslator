@@ -21,7 +21,7 @@ public class StartupFailureHandlerTests
             (exception, stage) => failures.Add((exception, stage)));
 
         Assert.Equal(
-            ["notify", "cleanup", $"shutdown:{StartupFailureHandler.ExitCode}"],
+            ["notify", "cleanup", "shutdown:1"],
             events);
         Assert.Empty(failures);
     }
@@ -43,7 +43,7 @@ public class StartupFailureHandlerTests
             (exception, stage) => failures.Add((exception, stage)));
 
         Assert.Equal(
-            ["cleanup", $"shutdown:{StartupFailureHandler.ExitCode}"],
+            ["cleanup", "shutdown:1"],
             events);
         var failure = Assert.Single(failures);
         Assert.Equal(StartupFailureStage.UserNotification, failure.Stage);
@@ -63,7 +63,7 @@ public class StartupFailureHandlerTests
             (exception, stage) => failures.Add((exception, stage)));
 
         Assert.Equal(
-            ["notify", $"shutdown:{StartupFailureHandler.ExitCode}"],
+            ["notify", "shutdown:1"],
             events);
         var failure = Assert.Single(failures);
         Assert.Equal(StartupFailureStage.Cleanup, failure.Stage);

@@ -146,14 +146,20 @@ public class BiggsWorkerTests
     [Fact]
     public async Task SubmitReportAsync_ReturnsFailedResultWhenEndpointDiscoveryFails()
     {
-        using var handler = new DelegateHttpMessageHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var requestedUrls = new List<string>();
+        using var handler = new DelegateHttpMessageHandler((request, _) =>
+        {
+            requestedUrls.Add(request.RequestUri!.ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        });
         using var httpClient = new HttpClient(handler);
         using var worker = new BiggsWorker(httpClient, "https://pointer.test/database.json");
 
-        var result = await worker.SubmitReportAsync(CreateSamplePayload());
+        var result = await worker.SubmitReportAsync(CreateSamplePayload(), TestContext.Current.CancellationToken);
 
+        Assert.Equal(["https://pointer.test/database.json"], requestedUrls);
         Assert.False(result.IsSuccess);
+        Assert.Equal("Failed to resolve report endpoint.", result.ErrorMessage);
     }
 
     [Fact]

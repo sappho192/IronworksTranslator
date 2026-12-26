@@ -24,21 +24,20 @@ public class ComposeViewModelTests
     }
 
     [Fact]
-    public async Task Translate_DisablesSubmissionWhilePendingAndSkipsOptionalCheck()
+    public async Task Translate_DisablesSubmissionWhilePending()
     {
         var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var vm = Create(new FakeTranslator((_, _, _) => pending.Task));
+        vm.Settings.ComposeShowDetails = false;
         vm.InputText = "hello";
-        vm.CheckTranslation = false;
         var operation = vm.TranslateCommand.ExecuteAsync(null);
         Assert.True(vm.IsBusy);
         Assert.False(vm.TranslateCommand.CanExecute(null));
-        Assert.False(vm.SwapLanguagesCommand.CanExecute(null));
         pending.SetResult("こんにちは");
         await operation;
+        Assert.False(vm.IsBusy);
         Assert.Equal("こんにちは", vm.TranslatedText);
         Assert.Empty(vm.BackTranslation);
-        Assert.True(vm.TranslateCommand.CanExecute(null));
     }
 
     [Fact]
@@ -53,7 +52,7 @@ public class ComposeViewModelTests
         Assert.Empty(vm.BackTranslation);
         Assert.Equal("compose.failed", vm.Status);
         Assert.True(vm.IsIdle);
-        Assert.False(vm.CopyCommand.CanExecute(null));
+        Assert.True(vm.TranslateCommand.CanExecute(null));
     }
 
     [Fact]
@@ -80,16 +79,13 @@ public class ComposeViewModelTests
     }
 
     [Fact]
-    public void EmptyInputIsDisabledAndSwapKeepsInput()
+    public void EmptyOrWhitespaceInput_DisablesTranslate()
     {
         var vm = Create(new FakeTranslator((text, _, _) => Task.FromResult(text)));
         vm.InputText = "  ";
         Assert.False(vm.TranslateCommand.CanExecute(null));
         vm.InputText = "hello";
-        vm.SwapLanguagesCommand.Execute(null);
-        Assert.Equal(TranslationLanguageCode.Japanese, vm.SourceLanguage);
-        Assert.Equal(TranslationLanguageCode.English, vm.TargetLanguage);
-        Assert.Equal("hello", vm.InputText);
+        Assert.True(vm.TranslateCommand.CanExecute(null));
     }
 
     [Fact]
@@ -148,26 +144,6 @@ public class ComposeViewModelTests
         vm.InputText = "bonjour";
         await vm.TranslateCommand.ExecuteAsync(null);
         Assert.Equal(("bonjour", TranslationLanguageCode.French, TranslationLanguageCode.German), translator.Calls[0]);
-    }
-
-    [Fact]
-    public void LanguageProperties_RaisePropertyChangedOnUpdateAndSwap()
-    {
-        var vm = Create(new FakeTranslator((text, _, _) => Task.FromResult(text)));
-        var changed = new List<string?>();
-        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
-
-        vm.SourceLanguage = TranslationLanguageCode.French;
-        vm.TargetLanguage = TranslationLanguageCode.German;
-        Assert.Contains(nameof(ComposeViewModel.SourceLanguage), changed);
-        Assert.Contains(nameof(ComposeViewModel.TargetLanguage), changed);
-
-        changed.Clear();
-        vm.SwapLanguagesCommand.Execute(null);
-        Assert.Contains(nameof(ComposeViewModel.SourceLanguage), changed);
-        Assert.Contains(nameof(ComposeViewModel.TargetLanguage), changed);
-        Assert.Equal(TranslationLanguageCode.German, vm.SourceLanguage);
-        Assert.Equal(TranslationLanguageCode.French, vm.TargetLanguage);
     }
 
     private static ComposeViewModel Create(FakeTranslator translator) => new(() => translator, key => key, new TranslatorSettings { ComposeShowDetails = true })

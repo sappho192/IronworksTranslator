@@ -45,4 +45,26 @@ public class DeepLAPITranslatorTests
         Assert.Equal("Hello", await translator.TranslateAsync("Hello", TranslationLanguageCode.English, TranslationLanguageCode.English));
         Assert.Equal(0, outcomeCount);
     }
+
+    [Theory]
+    [InlineData(0, 2, 0, true, 1)]
+    [InlineData(1, 2, 0, true, 0)]
+    [InlineData(0, 1, 0, false, 0)]
+    [InlineData(0, 2, 1, false, 0)]
+    public void TryGetNextApiKeyIndex_WrapsAroundMultipleKeysOncePerRequest(
+        int currentIndex,
+        int keyCount,
+        int attempt,
+        bool expectedCanRetry,
+        int expectedNextIndex)
+    {
+        var canRetry = DeepLAPITranslator.TryGetNextApiKeyIndex(
+            currentIndex,
+            keyCount,
+            attempt,
+            out var nextIndex);
+
+        Assert.Equal(expectedCanRetry, canRetry);
+        Assert.Equal(expectedNextIndex, nextIndex);
+    }
 }

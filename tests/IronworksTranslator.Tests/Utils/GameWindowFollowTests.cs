@@ -5,35 +5,31 @@ namespace IronworksTranslator.Tests.Utils;
 
 public class GameWindowFollowTests
 {
-    [Fact]
-    public void FocusTransitions_ChooseExpectedAction()
+    [Theory]
+    [InlineData(true, true, false, 10, 10, 20, nameof(GameWindowFollowAction.Restore))]
+    [InlineData(true, true, false, 20, 10, 20, nameof(GameWindowFollowAction.Restore))]
+    [InlineData(true, true, false, 30, 10, 20, nameof(GameWindowFollowAction.Minimize))]
+    [InlineData(true, true, false, 0, 10, 20, nameof(GameWindowFollowAction.Keep))]
+    [InlineData(true, true, true, 10, 10, 20, nameof(GameWindowFollowAction.Minimize))]
+    [InlineData(true, true, true, 0, 10, 20, nameof(GameWindowFollowAction.Minimize))]
+    [InlineData(true, true, true, 30, 10, 20, nameof(GameWindowFollowAction.Minimize))]
+    [InlineData(true, true, true, 20, 10, 20, nameof(GameWindowFollowAction.Restore))]
+    [InlineData(false, true, false, 30, 10, 20, nameof(GameWindowFollowAction.Restore))]
+    [InlineData(true, false, false, 30, 10, 20, nameof(GameWindowFollowAction.Restore))]
+    [InlineData(true, true, false, 30, 0, 20, nameof(GameWindowFollowAction.Restore))]
+    public void Decide_ChoosesExpectedWindowAction(
+        bool enabled,
+        bool gameAvailable,
+        bool minimized,
+        int foreground,
+        int gameProcessId,
+        int appProcessId,
+        string expectedAction)
     {
-        (bool Enabled, bool GameAvailable, bool Minimized, int Foreground, GameWindowFollowAction Expected)[] cases =
-        [
-            (true, true, false, 10, GameWindowFollowAction.Restore),
-            (true, true, false, 20, GameWindowFollowAction.Restore),
-            (true, true, false, 30, GameWindowFollowAction.Minimize),
-            (true, true, false, 0, GameWindowFollowAction.Keep),
-            (true, true, true, 0, GameWindowFollowAction.Minimize),
-            (true, true, true, 30, GameWindowFollowAction.Minimize),
-            (true, true, true, 20, GameWindowFollowAction.Restore),
-            (false, true, false, 30, GameWindowFollowAction.Restore),
-            (true, false, false, 30, GameWindowFollowAction.Restore),
-        ];
-
-        foreach (var (enabled, gameAvailable, minimized, foreground, expected) in cases)
-        {
-            Assert.Equal(
-                expected,
-                GameWindowFollowPolicy.Decide(enabled, gameAvailable, minimized, foreground, 10, 20));
-        }
-    }
-
-    [Fact]
-    public void NoAttachedGame_DoesNotMinimizeWindows()
-    {
-        Assert.Equal(GameWindowFollowAction.Restore,
-            GameWindowFollowPolicy.Decide(true, true, false, 30, 0, 20));
+        var expected = Enum.Parse<GameWindowFollowAction>(expectedAction);
+        Assert.Equal(
+            expected,
+            GameWindowFollowPolicy.Decide(enabled, gameAvailable, minimized, foreground, gameProcessId, appProcessId));
     }
 
     [Theory]

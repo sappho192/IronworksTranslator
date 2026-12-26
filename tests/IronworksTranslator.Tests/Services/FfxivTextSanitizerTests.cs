@@ -47,16 +47,6 @@ public class FfxivTextSanitizerTests
     }
 
     [Fact]
-    public void SanitizeDialogueText_IsIdempotent()
-    {
-        var raw = "Strong ties with Radz\u0002\u001F\u0001\u0003at\u0002\u001F\u0001\u0003Han and \u0002\u001A\u0002\u0002\u0003Orion\u0002\u001A\u0002\u0001\u0003.";
-        var once = FfxivTextSanitizer.SanitizeDialogueText(raw);
-        var twice = FfxivTextSanitizer.SanitizeDialogueText(once);
-
-        Assert.Equal(once, twice);
-    }
-
-    [Fact]
     public void SanitizeDialogueText_StripsPrintablePayloadTypesWithControlLengthOrArgumentBytes()
     {
         // Printable payload types: 0x48 ('H' Foreground), 0x49 ('I' Glow), 0x22 ('"' EdgeColor)

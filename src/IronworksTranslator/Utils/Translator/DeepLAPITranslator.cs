@@ -130,8 +130,7 @@ namespace IronworksTranslator.Utils.Translator
                             MaskApiKey(activeApiKey),
                             ex.GetType().Name);
                         ResetClientLocked();
-                        currentApiKeyIndex++;
-                        if (attempt == 1 || currentApiKeyIndex >= keys.Count)
+                        if (!TryGetNextApiKeyIndex(currentApiKeyIndex, keys.Count, attempt, out currentApiKeyIndex))
                         {
                             ReportTranslationFailed(ex);
                             return input;
@@ -159,6 +158,19 @@ namespace IronworksTranslator.Utils.Translator
                     clientLock.Release();
                 }
             }
+        }
+
+        internal static bool TryGetNextApiKeyIndex(int currentIndex, int keyCount, int attempt, out int nextIndex)
+        {
+            if (attempt >= 1 || keyCount <= 1)
+            {
+                nextIndex = currentIndex;
+                return false;
+            }
+
+            var normalizedIndex = currentIndex < 0 || currentIndex >= keyCount ? 0 : currentIndex;
+            nextIndex = (normalizedIndex + 1) % keyCount;
+            return true;
         }
 
         [TraceMethod]

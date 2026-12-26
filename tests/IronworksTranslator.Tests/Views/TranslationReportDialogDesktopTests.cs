@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using static IronworksTranslator.Tests.TestSupport.DesktopSmokeTestSupport;
 
 namespace IronworksTranslator.Tests.Views;
 
@@ -39,7 +40,7 @@ public class TranslationReportDialogDesktopTests
                 localize: key => key);
             var content = new TranslationReportDialogContent(viewModel);
 
-            var host = new ContentPresenter();
+            var host = new Wpf.Ui.Controls.ContentDialogHost();
             var window = new Window
             {
                 Title = "Ironworks window smoke: report dialog scroll",
@@ -56,11 +57,7 @@ public class TranslationReportDialogDesktopTests
             {
                 window.Show();
                 window.Activate();
-                // WPF-UI 3.x hosts dialogs in a ContentPresenter; 4.x deprecates it in favor of
-                // ContentDialogHost. Switch the host type once this branch is on WPF-UI 4.x.
-#pragma warning disable CS0618
                 var dialog = new Wpf.Ui.Controls.ContentDialog(host)
-#pragma warning restore CS0618
                 {
                     Title = "Report",
                     Content = content,
@@ -69,6 +66,13 @@ public class TranslationReportDialogDesktopTests
                 };
                 _ = dialog.ShowAsync();
                 PumpDispatcher();
+
+                var suggestion = (TextBox)content.FindName("SuggestedTranslationTextBox");
+                var comment = (TextBox)content.FindName("CommentTextBox");
+                Assert.Equal(TranslationReportViewModel.MaxTextLength, suggestion.MaxLength);
+                Assert.Equal(TranslationReportViewModel.MaxCommentLength, comment.MaxLength);
+                Assert.True(suggestion.IsKeyboardFocused, "SuggestedTranslationTextBox should receive initial focus on load.");
+                Assert.Equal(suggestion.Text.Length, suggestion.CaretIndex);
 
                 var contentViewers = FindVisualDescendants<ScrollViewer>(content).ToHashSet();
                 var dialogViewer = FindVisualDescendants<ScrollViewer>(dialog)
@@ -115,7 +119,6 @@ public class TranslationReportDialogDesktopTests
                 // must follow the caret when it moves below the visible area.
                 dialogViewer.ScrollToVerticalOffset(0);
                 PumpDispatcher();
-                var suggestion = (TextBox)content.FindName("SuggestedTranslationTextBox");
                 suggestion.Focus();
                 suggestion.Text = string.Join(Environment.NewLine, Enumerable.Repeat("제안 번역 줄", 12));
                 suggestion.CaretIndex = suggestion.Text.Length;
@@ -129,7 +132,6 @@ public class TranslationReportDialogDesktopTests
                 // Expanding the collapsed comment section scrolls its text box into view.
                 dialogViewer.ScrollToVerticalOffset(0);
                 PumpDispatcher();
-                var comment = (TextBox)content.FindName("CommentTextBox");
                 var expander = FindVisualDescendants<Expander>(content).Single();
                 expander.IsExpanded = true;
                 PumpDispatcher();
@@ -207,18 +209,16 @@ public class TranslationReportDialogDesktopTests
         return false;
     }
 
-    private static IEnumerable<T> FindVisualDescendants<T>(DependencyObject root) where T : DependencyObject =>
-        DesktopSmokeTestSupport.FindVisualDescendants<T>(root);
-
     private static void EnsureLocalizer()
     {
         // The dialog XAML uses {i18n:StringLocalizer}, which reads the global provider.
         new ServiceCollection().AddStringLocalizer(builder =>
-            builder.FromYaml(typeof(App).Assembly, "Resources/Strings/ko-KR.yaml", new("ko-KR")));
+        {
+            builder.FromYaml(typeof(App).Assembly, "Resources/Strings/ko-KR.yaml", new("ko-KR"));
+            builder.FromYaml(typeof(App).Assembly, "Resources/Strings/en-US.yaml", new("en-US"));
+        });
         Lepo.i18n.LocalizationProviderFactory.GetInstance()?.SetCulture(new("ko-KR"));
     }
-
-    private static void PumpDispatcher() => DesktopSmokeTestSupport.PumpDispatcher();
 
     private static void RunSta(Action action) => DesktopSmokeTestSupport.RunSta(action, timeoutSeconds: 20);
 }

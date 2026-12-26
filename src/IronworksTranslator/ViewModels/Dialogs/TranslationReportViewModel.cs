@@ -12,6 +12,17 @@ namespace IronworksTranslator.ViewModels.Dialogs
         public const string DraftSourceCurrent = "current";
         public const string DraftSourcePapago = "papago";
         public const string DraftSourceDeepL = "deepl";
+        public const int MaxTextLength = 2000;
+        public const int MaxCommentLength = 1000;
+
+        public static bool CanReport(TranslationText? translationText)
+        {
+            return translationText != null
+                && !string.IsNullOrWhiteSpace(translationText.OriginalText)
+                && translationText.OriginalText.Length <= MaxTextLength
+                && !string.IsNullOrWhiteSpace(translationText.TranslatedText)
+                && translationText.TranslatedText.Length <= MaxTextLength;
+        }
 
         private readonly Func<TranslatorEngine, string, TranslationLanguageCode, TranslationLanguageCode, CancellationToken, Task<string>> _translateDraftAsync;
         private readonly Func<string, string> _localize;
@@ -79,6 +90,8 @@ namespace IronworksTranslator.ViewModels.Dialogs
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(CanSubmit))]
+        [NotifyPropertyChangedFor(nameof(GlossaryValidationMessage))]
+        [NotifyPropertyChangedFor(nameof(HasGlossaryValidationMessage))]
         private string _glossaryHintText = string.Empty;
 
         [ObservableProperty]
@@ -101,12 +114,53 @@ namespace IronworksTranslator.ViewModels.Dialogs
 
         public bool HasDraftStatusMessage => !string.IsNullOrWhiteSpace(DraftStatusMessage);
 
+        public string GlossaryValidationMessage =>
+            GlossaryHintParser.TryFindOverlongTermLine(GlossaryHintText, out var lineNumber)
+                ? string.Format(_localize("chat.report.glossary.too_long"), GlossaryHintParser.MaxTermLength, lineNumber)
+                : string.Empty;
+
+        public bool HasGlossaryValidationMessage => !string.IsNullOrWhiteSpace(GlossaryValidationMessage);
+
+        public void ApplyBlockedSubmitFeedback()
+        {
+            if (CanSubmit)
+            {
+                return;
+            }
+
+            DraftStatusMessage = HasGlossaryValidationMessage
+                ? string.Empty
+                : _localize("chat.report.empty_change");
+        }
+
+        partial void OnSuggestedTranslationChanged(string value) => ClearEmptyChangeStatusIfResolved();
+
+        partial void OnGlossaryHintTextChanged(string value) => ClearEmptyChangeStatusIfResolved();
+
+        partial void OnCommentChanged(string value) => ClearEmptyChangeStatusIfResolved();
+
+        private void ClearEmptyChangeStatusIfResolved()
+        {
+            if ((CanSubmit || HasGlossaryValidationMessage)
+                && string.Equals(DraftStatusMessage, _localize("chat.report.empty_change"), StringComparison.Ordinal))
+            {
+                DraftStatusMessage = string.Empty;
+            }
+        }
+
         public bool IsDraftEdited => !string.Equals(
             SuggestedTranslation.Trim(),
             _baselineDraft.Trim(),
             StringComparison.Ordinal);
 
         public bool CanSubmit => !IsLoadingDraft
+            && !string.IsNullOrWhiteSpace(SourceText)
+            && SourceText.Length <= MaxTextLength
+            && !string.IsNullOrWhiteSpace(OriginalTranslation)
+            && OriginalTranslation.Length <= MaxTextLength
+            && SuggestedTranslation.Trim().Length <= MaxTextLength
+            && Comment.Trim().Length <= MaxCommentLength
+            && !GlossaryHintParser.TryFindOverlongTermLine(GlossaryHintText, out _)
             && ((!string.IsNullOrWhiteSpace(SuggestedTranslation)
                     && !string.Equals(SuggestedTranslation.Trim(), OriginalTranslation.Trim(), StringComparison.Ordinal))
                 || GlossaryHintParser.Parse(GlossaryHintText).Count > 0

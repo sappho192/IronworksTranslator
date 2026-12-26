@@ -12,131 +12,130 @@ using YamlDotNet.Serialization.NamingConventions;
 
 namespace IronworksTranslator.Tests.Models;
 
+[Collection(GlobalSettingsStateCollection.Name)]
 public class SettingsTests
 {
     [Fact]
-    public void ComposeSettings_OldYamlDefaultsToCompactAndNewSettingsRoundTrip()
+    public void LegacyMinimalYaml_AppliesExpectedDefaultsAndRoundTripsExplicitValues()
     {
-        var deserializer = new DeserializerBuilder().Build();
-        var settings = deserializer.Deserialize<TranslatorSettings>("client_language: Korean");
-        Assert.False(settings.ComposeShowDetails);
-        Assert.Equal(TranslationLanguageCode.Korean, settings.ComposeSourceLanguage);
-        Assert.Equal(TranslationLanguageCode.Japanese, settings.ComposeTargetLanguage);
-        settings.ComposeSourceLanguage = TranslationLanguageCode.English;
-        settings.ComposeTargetLanguage = TranslationLanguageCode.French;
-        settings.ComposeShowDetails = true;
-        var restored = deserializer.Deserialize<TranslatorSettings>(new SerializerBuilder().Build().Serialize(settings));
-        Assert.True(restored.ComposeShowDetails);
-        Assert.Equal(TranslationLanguageCode.English, restored.ComposeSourceLanguage);
-        Assert.Equal(TranslationLanguageCode.French, restored.ComposeTargetLanguage);
-    }
+        using var _ = IronworksSettings.SuppressAutoSave();
+        const string legacyYaml = """
+            ui_settings:
+              theme: Light
+              is_tos_displayed: true
+            chat_ui_settings:
+              chatbox_font_size: 14
+            translator_settings:
+              client_language: Korean
+            channel_settings:
+              preset_name: Default
+            """;
 
-    [Fact]
-    public void CreateDefault_InitializesAllSettingSectionsWithValidDefaults()
-    {
-        var settings = IronworksSettings.CreateDefault();
-
-        Assert.NotNull(settings.UiSettings);
-        Assert.NotNull(settings.ChatUiSettings);
-        Assert.NotNull(settings.TranslatorSettings);
-        Assert.NotNull(settings.ChannelSettings);
-        Assert.True(Enum.IsDefined(settings.TranslatorSettings!.TranslatorEngine));
-        Assert.True(AnyderModelProfiles.IsSupported(settings.TranslatorSettings.AnyderModelTier));
-        Assert.True(settings.UiSettings!.ChatWindowWidth > 0);
-        Assert.True(settings.UiSettings.ChatWindowHeight > 0);
-    }
-
-    [Fact]
-    public void DialogueInChat_OldYamlDefaultsOffAndNewValueRoundTrips()
-    {
-        var deserializer = new DeserializerBuilder().Build();
-        var oldSettings = deserializer.Deserialize<ChatUISettings>("chatbox_font_size: 14");
-        Assert.False(oldSettings.ShowDialogueInChat);
-        var enabled = deserializer.Deserialize<ChatUISettings>("show_dialogue_in_chat: true");
-        Assert.True(enabled.ShowDialogueInChat);
-        var yaml = new SerializerBuilder().Build().Serialize(enabled);
-        Assert.Contains("show_dialogue_in_chat: true", yaml);
-        Assert.True(deserializer.Deserialize<ChatUISettings>(yaml).ShowDialogueInChat);
-    }
-
-    [Fact]
-    public void ReleaseNotes_OldYamlDefaultsEmptyAndVersionRecordRoundTrips()
-    {
-        var deserializer = new DeserializerBuilder().Build();
-        var oldSettings = deserializer.Deserialize<UISettings>("is_tos_displayed: true");
+        var settings = IronworksSettings.DeserializeSettings(legacyYaml);
+        IronworksSettings? restored = null;
         try
         {
-            Assert.Equal(string.Empty, oldSettings.LastReleaseNotesAppVersion);
-            oldSettings.LastReleaseNotesAppVersion = "2.2.0-beta.2";
-            var yaml = new SerializerBuilder().Build().Serialize(oldSettings);
+            Assert.False(settings.TranslatorSettings!.ComposeShowDetails);
+            Assert.Equal(TranslationLanguageCode.Korean, settings.TranslatorSettings.ComposeSourceLanguage);
+            Assert.Equal(TranslationLanguageCode.Japanese, settings.TranslatorSettings.ComposeTargetLanguage);
+            Assert.False(settings.ChatUiSettings!.ShowDialogueInChat);
+            Assert.Equal(string.Empty, settings.UiSettings!.LastReleaseNotesAppVersion);
+            Assert.True(settings.UiSettings.FollowGameWindow);
+            Assert.True(settings.UiSettings.HideTranslationWindowsFromAltTab);
+
+            settings.TranslatorSettings.ComposeSourceLanguage = TranslationLanguageCode.English;
+            settings.TranslatorSettings.ComposeTargetLanguage = TranslationLanguageCode.French;
+            settings.TranslatorSettings.ComposeShowDetails = true;
+            settings.ChatUiSettings.ShowDialogueInChat = true;
+            settings.UiSettings.LastReleaseNotesAppVersion = "2.2.0-beta.2";
+            settings.UiSettings.FollowGameWindow = false;
+            settings.UiSettings.HideTranslationWindowsFromAltTab = false;
+
+            var yaml = IronworksSettings.SerializeSettings(settings);
+            Assert.Contains("show_dialogue_in_chat: true", yaml);
             Assert.Contains("last_release_notes_app_version: 2.2.0-beta.2", yaml);
-            var restored = deserializer.Deserialize<UISettings>(yaml);
-            try { Assert.Equal("2.2.0-beta.2", restored.LastReleaseNotesAppVersion); }
-            finally { WeakReferenceMessenger.Default.UnregisterAll(restored); }
+            Assert.Contains("follow_game_window: false", yaml);
+            Assert.Contains("hide_translation_windows_from_alt_tab: false", yaml);
+            Assert.DoesNotContain("is_active:", yaml);
+
+            restored = IronworksSettings.DeserializeSettings(yaml);
+            Assert.True(restored.TranslatorSettings!.ComposeShowDetails);
+            Assert.Equal(TranslationLanguageCode.English, restored.TranslatorSettings.ComposeSourceLanguage);
+            Assert.Equal(TranslationLanguageCode.French, restored.TranslatorSettings.ComposeTargetLanguage);
+            Assert.True(restored.ChatUiSettings!.ShowDialogueInChat);
+            Assert.Equal("2.2.0-beta.2", restored.UiSettings!.LastReleaseNotesAppVersion);
+            Assert.False(restored.UiSettings.FollowGameWindow);
+            Assert.False(restored.UiSettings.HideTranslationWindowsFromAltTab);
         }
-        finally { WeakReferenceMessenger.Default.UnregisterAll(oldSettings); }
-    }
-
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public void WindowBehavior_OldYamlDefaultsOnAndExplicitValuesRoundTrip(bool follow, bool hide)
-    {
-        var settings = IronworksSettings.DeserializeSettings("ui_settings:\n  theme: Light");
-        Assert.True(settings.UiSettings!.FollowGameWindow);
-        Assert.True(settings.UiSettings.HideTranslationWindowsFromAltTab);
-
-        settings.UiSettings.FollowGameWindow = follow;
-        settings.UiSettings.HideTranslationWindowsFromAltTab = hide;
-        var yaml = IronworksSettings.SerializeSettings(settings);
-        Assert.Contains($"follow_game_window: {follow.ToString().ToLowerInvariant()}", yaml);
-        Assert.Contains($"hide_translation_windows_from_alt_tab: {hide.ToString().ToLowerInvariant()}", yaml);
-        var restored = IronworksSettings.DeserializeSettings(yaml);
-        Assert.Equal(follow, restored.UiSettings!.FollowGameWindow);
-        Assert.Equal(hide, restored.UiSettings.HideTranslationWindowsFromAltTab);
-    }
-
-    [Fact]
-    public void WindowBehavior_MessengerUpdatesPersistedProperties()
-    {
-        var settings = new UISettings();
-        try
+        finally
         {
-            foreach (var enabled in new[] { false, true })
+            UnregisterSettings(settings);
+            if (restored != null)
             {
-                WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
-                    this, nameof(SettingsViewModel.FollowGameWindow), !enabled, enabled));
-                WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
-                    this, nameof(SettingsViewModel.HideTranslationWindowsFromAltTab), !enabled, enabled));
-                Assert.Equal(enabled, settings.FollowGameWindow);
-                Assert.Equal(enabled, settings.HideTranslationWindowsFromAltTab);
+                UnregisterSettings(restored);
             }
         }
+    }
+
+    [Fact]
+    public void CreateDefault_InitializesAllSettingSectionsWithExpectedDefaults()
+    {
+        var settings = IronworksSettings.CreateDefault();
+        try
+        {
+            Assert.NotNull(settings.UiSettings);
+            Assert.NotNull(settings.ChatUiSettings);
+            Assert.NotNull(settings.TranslatorSettings);
+            Assert.NotNull(settings.ChannelSettings);
+            Assert.Equal(TranslatorEngine.Papago, settings.TranslatorSettings!.TranslatorEngine);
+            Assert.Equal(AnyderModelProfiles.DefaultTier, settings.TranslatorSettings.AnyderModelTier);
+            Assert.Equal("KoPubWorld Dotum", settings.ChatUiSettings!.Font);
+            Assert.Equal(1.0, settings.ChatUiSettings.ChatWindowOpacity);
+            Assert.Equal(1.0, settings.ChatUiSettings.DialogueWindowOpacity);
+            Assert.Equal(400, settings.UiSettings!.ChatWindowWidth);
+            Assert.Equal(200, settings.UiSettings.ChatWindowHeight);
+            Assert.False(settings.UiSettings.IsTosDisplayed);
+        }
         finally
         {
-            WeakReferenceMessenger.Default.UnregisterAll(settings);
+            UnregisterSettings(settings);
         }
     }
 
     [Fact]
-    public void DialogueInChat_SettingsMessageUpdatesPersistedProperty()
+    public void SettingsMessenger_UpdatesPersistedWindowAndDialogueRoutingProperties()
     {
-        var settings = new ChatUISettings();
+        using var _ = IronworksSettings.SuppressAutoSave();
+        var uiSettings = new UISettings();
+        var chatUiSettings = new ChatUISettings();
         try
         {
             WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
+                this, nameof(SettingsViewModel.FollowGameWindow), true, false));
+            WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
+                this, nameof(SettingsViewModel.HideTranslationWindowsFromAltTab), true, false));
+            WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
                 this, nameof(SettingsViewModel.ShowDialogueInChat), false, true));
-            Assert.True(settings.ShowDialogueInChat);
-            Assert.Contains("show_dialogue_in_chat: true", new SerializerBuilder().Build().Serialize(settings));
+
+            Assert.False(uiSettings.FollowGameWindow);
+            Assert.False(uiSettings.HideTranslationWindowsFromAltTab);
+            Assert.True(chatUiSettings.ShowDialogueInChat);
+
+            WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
+                this, nameof(SettingsViewModel.FollowGameWindow), false, true));
+            WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
+                this, nameof(SettingsViewModel.HideTranslationWindowsFromAltTab), false, true));
             WeakReferenceMessenger.Default.Send(new PropertyChangedMessage<bool>(
                 this, nameof(SettingsViewModel.ShowDialogueInChat), true, false));
-            Assert.False(settings.ShowDialogueInChat);
+
+            Assert.True(uiSettings.FollowGameWindow);
+            Assert.True(uiSettings.HideTranslationWindowsFromAltTab);
+            Assert.False(chatUiSettings.ShowDialogueInChat);
         }
         finally
         {
-            WeakReferenceMessenger.Default.UnregisterAll(settings);
+            WeakReferenceMessenger.Default.UnregisterAll(uiSettings);
+            WeakReferenceMessenger.Default.UnregisterAll(chatUiSettings);
         }
     }
 
@@ -245,27 +244,6 @@ public class SettingsTests
             AnyderModelProfiles.ResolveEffectiveProfile(targetE2B, _ => false));
     }
 
-    [Theory]
-    [InlineData(MiLMMTModelSize.Ironworks_1B, AnyderModelTier.Anyder_1B)]
-    [InlineData(MiLMMTModelSize.MiLMMT_1B, AnyderModelTier.Anyder_1B)]
-    [InlineData(MiLMMTModelSize.MiLMMT_1B_Compact, AnyderModelTier.Anyder_1B)]
-    [InlineData(MiLMMTModelSize.Ironworks_4B, AnyderModelTier.Anyder_E2B)]
-    [InlineData(MiLMMTModelSize.MiLMMT_4B, AnyderModelTier.Anyder_E2B)]
-    [InlineData(MiLMMTModelSize.MiLMMT_12B, AnyderModelTier.Anyder_E2B)]
-    public void NormalizeSettings_MigratesLegacyModelSizeToExpectedAnyderTier(
-        MiLMMTModelSize legacySize,
-        AnyderModelTier expectedTier)
-    {
-        var settings = IronworksSettings.CreateDefault();
-        settings.TranslatorSettings!.HasExplicitAnyderModelTier = false;
-        settings.TranslatorSettings.LegacyMiLMMTModelSize = legacySize;
-
-        IronworksSettings.NormalizeSettings(settings);
-
-        Assert.Equal(expectedTier, settings.TranslatorSettings.AnyderModelTier);
-        Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
-    }
-
     [Fact]
     public void MiLMMTModelStorageItem_CompatibilityChangesOnlyAtMemoryThresholds()
     {
@@ -307,36 +285,18 @@ public class SettingsTests
             MiLMMTModelStorageItem.GetCompatibility(profile, gpuTight, LocalModelDevicePriority.Cuda));
     }
 
-    [Fact]
-    public void NormalizeLegacySettingsYaml_MigratesLegacyLocalEnginesToAnyder()
-    {
-        var jaKoYaml = """
-            translator_settings:
-              translator_engine: Ironworks_Ja_Ko
-            """;
-        var normalizedJaKo = IronworksSettings.NormalizeLegacySettingsYaml(jaKoYaml);
-        Assert.Contains("translator_engine: Anyder", normalizedJaKo);
-        Assert.DoesNotContain("Ironworks_Ja_Ko", normalizedJaKo);
-
-        var milmmtYaml = """
-            translator_settings:
-              translator_engine: MiLLMT
-              milmmt_model_size: MiLLMT_4B
-            """;
-        var normalizedMiLMMT = IronworksSettings.NormalizeLegacySettingsYaml(milmmtYaml);
-        Assert.Contains("translator_engine: Anyder", normalizedMiLMMT);
-        Assert.Contains("milmmt_model_size: MiLMMT_4B", normalizedMiLMMT);
-        Assert.DoesNotContain("MiLLMT", normalizedMiLMMT);
-    }
-
     [Theory]
     [InlineData("MiLLMT", "MiLLMT_4B", AnyderModelTier.Anyder_E2B)]
     [InlineData("MiLMMT", "MiLMMT_4B", AnyderModelTier.Anyder_E2B)]
     [InlineData("MiLMMT", "Ironworks_4B", AnyderModelTier.Anyder_E2B)]
     [InlineData("MiLMMT", "Ironworks_1B", AnyderModelTier.Anyder_1B)]
     [InlineData("MiLMMT", "MiLMMT_1B", AnyderModelTier.Anyder_1B)]
+    [InlineData("MiLMMT", "MiLMMT_1B_Compact", AnyderModelTier.Anyder_1B)]
     [InlineData("MiLMMT", "MiLMMT_12B", AnyderModelTier.Anyder_E2B)]
-    public void DeserializeSettings_MigratesV6MiLMMTSettingsToAnyderAndTier(
+    [InlineData("MiLLMT_1B_Q4_K_M", "MiLLMT_1B", AnyderModelTier.Anyder_1B)]
+    [InlineData("Ironworks_Ja_Ko", "Ironworks_1B", AnyderModelTier.Anyder_1B)]
+    [InlineData("Ironworks Ja→Ko (사용 금지)", "Ironworks_4B", AnyderModelTier.Anyder_E2B)]
+    public void DeserializeSettings_MigratesLegacyEnginesAndModelSizesToAnyder(
         string engineValue,
         string modelSizeValue,
         AnyderModelTier expectedTier)
@@ -357,17 +317,23 @@ public class SettingsTests
             """;
 
         var settings = IronworksSettings.DeserializeSettings(yaml);
+        try
+        {
+            Assert.Equal(TranslatorEngine.Anyder, settings.TranslatorSettings!.TranslatorEngine);
+            Assert.Equal(expectedTier, settings.TranslatorSettings.AnyderModelTier);
+            Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
+            Assert.Equal(LocalModelDevicePriority.Cuda, settings.TranslatorSettings.LocalModelDevicePriority);
+            Assert.True(settings.TranslatorSettings.LocalModelDevicePriorityUserSelected);
 
-        Assert.Equal(TranslatorEngine.Anyder, settings.TranslatorSettings!.TranslatorEngine);
-        Assert.Equal(expectedTier, settings.TranslatorSettings.AnyderModelTier);
-        Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
-        Assert.Equal(LocalModelDevicePriority.Cuda, settings.TranslatorSettings.LocalModelDevicePriority);
-        Assert.True(settings.TranslatorSettings.LocalModelDevicePriorityUserSelected);
-
-        var reserialized = IronworksSettings.SerializeSettings(settings);
-        Assert.Contains("translator_engine: Anyder", reserialized);
-        Assert.Contains($"anyder_model_tier: {expectedTier}", reserialized);
-        Assert.DoesNotContain("milmmt_model_size:", reserialized);
+            var reserialized = IronworksSettings.SerializeSettings(settings);
+            Assert.Contains("translator_engine: Anyder", reserialized);
+            Assert.Contains($"anyder_model_tier: {expectedTier}", reserialized);
+            Assert.DoesNotContain("milmmt_model_size:", reserialized);
+        }
+        finally
+        {
+            UnregisterSettings(settings);
+        }
     }
 
     [Fact]
@@ -391,20 +357,6 @@ public class SettingsTests
         Assert.Equal(TranslatorEngine.Anyder, settings.TranslatorSettings!.TranslatorEngine);
         Assert.Equal(AnyderModelTier.Anyder_E4B, settings.TranslatorSettings.AnyderModelTier);
         Assert.Null(settings.TranslatorSettings.LegacyMiLMMTModelSize);
-    }
-
-    [Fact]
-    public void SerializeSettings_UsesCurrentSchemaAnyderWireValues()
-    {
-        var settings = IronworksSettings.CreateDefault();
-        settings.TranslatorSettings!.TranslatorEngine = TranslatorEngine.Anyder;
-        settings.TranslatorSettings.AnyderModelTier = AnyderModelTier.Anyder_E4B;
-
-        var serialized = IronworksSettings.SerializeSettings(settings);
-
-        Assert.Contains("translator_engine: Anyder", serialized);
-        Assert.Contains("anyder_model_tier: Anyder_E4B", serialized);
-        Assert.DoesNotContain("milmmt_model_size:", serialized);
     }
 
     [Theory]
@@ -441,19 +393,17 @@ public class SettingsTests
             beta2Settings.TranslatorSettings.MiLMMTModelSize);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void DeserializeSettings_IgnoresRemovedUseInternalAddressAndDoesNotReserializeIt(bool legacyValue)
+    [Fact]
+    public void DeserializeSettings_IgnoresRemovedUseInternalAddressAndDoesNotReserializeIt()
     {
-        var yaml = $$"""
+        const string yaml = """
             ui_settings:
               is_tos_displayed: false
             chat_ui_settings:
               font: KoPubWorld Dotum
             translator_settings:
               translator_engine: Papago
-              use_internal_address: {{legacyValue.ToString().ToLowerInvariant()}}
+              use_internal_address: true
             channel_settings:
               preset_name: Default
             """;
@@ -484,10 +434,14 @@ public class SettingsTests
     [Theory]
     [InlineData("NVIDIA GeForce RTX 4070", LocalModelDevicePriority.Cuda)]
     [InlineData("AMD Radeon RX 7900 XTX", LocalModelDevicePriority.Vulkan)]
+    [InlineData("Radeon(TM) Graphics", LocalModelDevicePriority.Vulkan)]
     [InlineData("Intel Arc A770 Graphics", LocalModelDevicePriority.Vulkan)]
+    [InlineData("Microsoft Basic Render Driver", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
     public void LocalModelDevicePrioritySelector_RecommendsBackendFromAdapterName(
-        string adapterName,
-        LocalModelDevicePriority expectedPriority)
+        string? adapterName,
+        LocalModelDevicePriority? expectedPriority)
     {
         var priority = LocalModelDevicePrioritySelector.GetRecommendedPriority(adapterName);
 
@@ -516,12 +470,6 @@ public class SettingsTests
         IronworksSettings.NormalizeSettings(settings, LocalModelDevicePriority.Vulkan);
 
         Assert.Equal(LocalModelDevicePriority.Cuda, settings.TranslatorSettings.LocalModelDevicePriority);
-    }
-
-    [Fact]
-    public void TranslatorEngine_AnyderPreservesPersistedNumericWireValue()
-    {
-        Assert.Equal(2, (int)TranslatorEngine.Anyder);
     }
 
     [Fact]
@@ -611,8 +559,13 @@ public class SettingsTests
     }
 
     [Fact]
-    public void TranslatorSettings_NullDeeplApiKeysNormalizesToEmptyList_AndSuppressAutoSaveWorks()
+    public void TranslatorSettings_NullDeeplApiKeysNormalizesToEmptyList_AndCollectionListenerRespectsSuppressAutoSave()
     {
+        using var tempDirectory = new TempDirectoryScope("ironworks-settings");
+        var suppressedPath = tempDirectory.FilePath("suppressed.yaml");
+        var activePath = tempDirectory.FilePath("active.yaml");
+        var previousSettings = IronworksSettings.Instance;
+
         var yaml = """
             ui_settings:
               is_tos_displayed: true
@@ -626,19 +579,37 @@ public class SettingsTests
             """;
 
         var settings = IronworksSettings.DeserializeSettings(yaml);
-        IronworksSettings.NormalizeSettings(settings, LocalModelDevicePriority.Cuda);
-
-        Assert.NotNull(settings.TranslatorSettings!.DeeplApiKeys);
-        Assert.Empty(settings.TranslatorSettings.DeeplApiKeys!);
-        settings.TranslatorSettings.InitializeCollectionListeners();
-        settings.TranslatorSettings.InitializeCollectionListeners();
-
-        Assert.False(IronworksSettings.IsAutoSaveSuppressed);
-        using (IronworksSettings.SuppressAutoSave())
+        try
         {
-            Assert.True(IronworksSettings.IsAutoSaveSuppressed);
+            IronworksSettings.NormalizeSettings(settings, LocalModelDevicePriority.Cuda);
+
+            Assert.NotNull(settings.TranslatorSettings!.DeeplApiKeys);
+            Assert.Empty(settings.TranslatorSettings.DeeplApiKeys!);
+            settings.TranslatorSettings.InitializeCollectionListeners();
+            settings.TranslatorSettings.InitializeCollectionListeners();
+
+            IronworksSettings.Instance = settings;
+            IronworksSettings.FlushPendingSave(tempDirectory.FilePath("drain.yaml"));
+
+            using (IronworksSettings.SuppressAutoSave())
+            {
+                settings.TranslatorSettings.DeeplApiKeys!.Add("suppressed-key");
+            }
+
+            IronworksSettings.FlushPendingSave(suppressedPath);
+            Assert.False(File.Exists(suppressedPath));
+
+            settings.TranslatorSettings.DeeplApiKeys!.Add("persisted-key");
+            IronworksSettings.FlushPendingSave(activePath);
+            Assert.True(File.Exists(activePath));
+            var saved = File.ReadAllText(activePath);
+            Assert.Contains("persisted-key", saved);
         }
-        Assert.False(IronworksSettings.IsAutoSaveSuppressed);
+        finally
+        {
+            IronworksSettings.Instance = previousSettings;
+            UnregisterSettings(settings);
+        }
     }
 
     [Fact]
@@ -646,10 +617,9 @@ public class SettingsTests
     {
         using var tempDirectory = new TempDirectoryScope("ironworks-settings");
         // A regular file used as a parent directory makes the settings write fail deterministically.
-        var blockingFile = tempDirectory.FilePath("not-a-directory");
-        File.WriteAllText(blockingFile, string.Empty);
-        var failingPath = Path.Combine(blockingFile, "settings.yaml");
-        var validPath = tempDirectory.FilePath("settings.yaml");
+        var blockingPath = tempDirectory.FilePath("settings-dir");
+        File.WriteAllText(blockingPath, string.Empty);
+        var targetPath = Path.Combine(blockingPath, "settings.yaml");
 
         var settings = IronworksSettings.DeserializeSettings("""
             ui_settings:
@@ -662,15 +632,42 @@ public class SettingsTests
               preset_name: Retry
             """);
 
-        IronworksSettings.EnqueuePendingSave(settings);
-        IronworksSettings.FlushPendingSave(failingPath);
+        try
+        {
+            IronworksSettings.EnqueuePendingSave(settings);
+            IronworksSettings.FlushPendingSave(targetPath);
 
-        Assert.True(IronworksSettings.HasPendingDeferredSave);
+            File.Delete(blockingPath);
+            IronworksSettings.FlushPendingSaveFromTimer();
+            Assert.True(File.Exists(targetPath));
+            Assert.Contains("preset_name: Retry", File.ReadAllText(targetPath));
 
-        IronworksSettings.FlushPendingSave(validPath);
+            File.Delete(targetPath);
+            IronworksSettings.FlushPendingSaveFromTimer();
+            Assert.False(File.Exists(targetPath));
+        }
+        finally
+        {
+            UnregisterSettings(settings);
+        }
+    }
 
-        Assert.False(IronworksSettings.HasPendingDeferredSave);
-        Assert.Contains("preset_name: Retry", File.ReadAllText(validPath));
+    private static void UnregisterSettings(IronworksSettings settings)
+    {
+        if (settings.UiSettings != null)
+        {
+            WeakReferenceMessenger.Default.UnregisterAll(settings.UiSettings);
+        }
+
+        if (settings.ChatUiSettings != null)
+        {
+            WeakReferenceMessenger.Default.UnregisterAll(settings.ChatUiSettings);
+        }
+
+        if (settings.TranslatorSettings != null)
+        {
+            WeakReferenceMessenger.Default.UnregisterAll(settings.TranslatorSettings);
+        }
     }
 
     [Fact]

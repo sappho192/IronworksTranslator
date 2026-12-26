@@ -161,10 +161,18 @@ public class StartupMiLMMTUpgradePromptTests
         Assert.False(fellBackToPapago);
     }
 
-    [Fact]
-    public async Task RunIfNeededAsync_NoModelAtAllAndDeclined_FallsBackToPapago()
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, true, false)]
+    public async Task RunIfNeededAsync_NoModelAtAll_PromptsDownloadAndFallsBackOnlyWhenUnavailable(
+        bool confirmDownload,
+        bool downloadSucceeds,
+        bool expectDownloadCall,
+        bool expectPapagoFallback)
     {
         var prompt = new StartupMiLMMTUpgradePrompt();
+        var downloadCalled = false;
         var fellBackToPapago = false;
 
         await prompt.RunIfNeededAsync(
@@ -172,13 +180,18 @@ public class StartupMiLMMTUpgradePromptTests
             TargetE2B,
             _ => false,
             (_, _) => throw new InvalidOperationException("Unexpected legacy upgrade prompt."),
-            _ => Task.FromResult(false),
-            _ => true,
+            _ => Task.FromResult(confirmDownload),
+            _ =>
+            {
+                downloadCalled = true;
+                return downloadSucceeds;
+            },
             (_, _) => Task.FromResult(false),
             _ => Task.CompletedTask,
             () => fellBackToPapago = true);
 
-        Assert.True(fellBackToPapago);
+        Assert.Equal(expectDownloadCall, downloadCalled);
+        Assert.Equal(expectPapagoFallback, fellBackToPapago);
     }
 
     [Fact]
