@@ -6,6 +6,7 @@ using IronworksTranslator.Utils;
 using IronworksTranslator.Utils.Aspect;
 using ObservableCollections;
 using Serilog;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -18,9 +19,11 @@ using Wpf.Ui.Extensions;
 namespace IronworksTranslator.ViewModels.Pages
 {
 #pragma warning disable CS8602
-    public partial class SettingsViewModel : ObservableRecipient, INavigationAware
+    public partial class SettingsViewModel : ObservableRecipient, INavigationAware, IDisposable
     {
         private bool _isInitialized = false;
+        private readonly ChatUISettings? _observedChatUiSettings;
+        private int _disposed;
         public TranslatorSettings ComposeSettings => IronworksSettings.Instance.TranslatorSettings!;
         public ComposeViewModel.LanguageOption[] ComposeLanguages => ComposeViewModel.LanguageOptions;
 
@@ -338,7 +341,49 @@ namespace IronworksTranslator.ViewModels.Pages
         public SettingsViewModel(IContentDialogService contentDialogService)
         {
             _contentDialogService = contentDialogService;
+            _observedChatUiSettings = IronworksSettings.Instance?.ChatUiSettings;
+            if (_observedChatUiSettings != null)
+            {
+                _observedChatUiSettings.PropertyChanged += ChatUiSettings_PropertyChanged;
+            }
             EnsureSupportedAnyderTier();
+        }
+
+        private void ChatUiSettings_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || e.PropertyName != nameof(ChatUISettings.ShowDialogueInChat))
+            {
+                return;
+            }
+
+            var value = (_observedChatUiSettings ?? IronworksSettings.Instance?.ChatUiSettings)?.ShowDialogueInChat ?? false;
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(() =>
+                {
+                    if (Volatile.Read(ref _disposed) == 0)
+                    {
+                        ShowDialogueInChat = value;
+                    }
+                });
+                return;
+            }
+
+            ShowDialogueInChat = value;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            if (_observedChatUiSettings != null)
+            {
+                _observedChatUiSettings.PropertyChanged -= ChatUiSettings_PropertyChanged;
+            }
         }
 
         public Task OnNavigatedToAsync()

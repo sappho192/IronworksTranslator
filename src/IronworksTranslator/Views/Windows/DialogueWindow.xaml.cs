@@ -57,14 +57,11 @@ namespace IronworksTranslator.Views.Windows
             TranslationWindowAltTab.Attach(this, IronworksSettings.Instance!.UiSettings!);
 
 #pragma warning disable CS8602
-            if (IronworksSettings.Instance.UiSettings.DialogueWindowVisible && !IronworksSettings.Instance.ChatUiSettings.ShowDialogueInChat)
-            {
-                TranslationWindowVisibility.SetVisible(this, true);
-            }
-            else
-            {
-                TranslationWindowVisibility.SetVisible(this, false);
-            }
+            TranslationWindowVisibility.SetVisible(
+                this,
+                IsDialogueWindowEffectivelyVisible(
+                    IronworksSettings.Instance.UiSettings,
+                    IronworksSettings.Instance.ChatUiSettings));
             if (IronworksSettings.Instance.ChatUiSettings.IsResizable)
             {
                 ResizeMode = ResizeMode.CanResizeWithGrip;
@@ -104,9 +101,11 @@ namespace IronworksTranslator.Views.Windows
                     return;
                 }
 
-                TranslationWindowVisibility.SetVisible(this,
-                    !IronworksSettings.Instance.ChatUiSettings.ShowDialogueInChat &&
-                    IronworksSettings.Instance.UiSettings.DialogueWindowVisible);
+                TranslationWindowVisibility.SetVisible(
+                    this,
+                    IsDialogueWindowEffectivelyVisible(
+                        IronworksSettings.Instance.UiSettings,
+                        IronworksSettings.Instance.ChatUiSettings));
             });
         }
 
@@ -425,14 +424,36 @@ namespace IronworksTranslator.Views.Windows
         }
 #pragma warning restore CS8602
 
+        internal static bool ShouldAllowWindowClose(bool isShutdownRequested, bool dispatcherHasShutdownStarted)
+        {
+            return isShutdownRequested || dispatcherHasShutdownStarted;
+        }
+
+        internal static bool IsDialogueWindowEffectivelyVisible(
+            UISettings? uiSettings,
+            ChatUISettings? chatUiSettings)
+        {
+            return uiSettings?.DialogueWindowVisible == true &&
+                   chatUiSettings?.ShowDialogueInChat != true;
+        }
+
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            if (ShouldAllowWindowClose(App.IsShutdownRequested, Dispatcher.HasShutdownStarted))
+            {
+                return;
+            }
+
             e.Cancel = true;
             TranslationWindowVisibility.SetVisible(this, false);
             var dashboard = App.GetService<ViewModels.Pages.DashboardViewModel>();
             if (dashboard != null)
             {
-                dashboard.IsDialogueWindowVisible = false;
+                dashboard.HandleDialogueWindowClosedByUser();
+            }
+            else if (IronworksSettings.Instance?.UiSettings != null)
+            {
+                IronworksSettings.Instance.UiSettings.DialogueWindowVisible = false;
             }
         }
 
