@@ -139,6 +139,7 @@ Write-Host "[5/6] Publishing application, launcher, and native probe (single-fil
 $publishPath = Join-Path $OutputDir "IronworksTranslator ($packVersion)"
 dotnet publish $projectPath -c Release -o $publishPath `
     $releaseChannelBuildProperty `
+    /p:IronworksOfficialPublish=true `
     /p:IronworksPackageVersion=$packVersion `
     /p:PublishSingleFile=true `
     /p:RuntimeIdentifier=$runtime `

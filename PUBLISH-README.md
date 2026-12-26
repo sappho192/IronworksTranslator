@@ -86,6 +86,18 @@ The model files are not part of the default app update package. The app stores d
 - The first Beta channel does not provide automatic downgrade back to Stable. Beta testers should reinstall the latest Stable installer to return to Stable.
 - The `1.2.0-beta.*` packages were reset before public use. Start the launcher-based Beta line at `1.2.1-beta.1`; do not rely on automatic updates from `1.2.0-beta.*`.
 
+## User data profiles
+
+Only the application publish step in `publish-release.ps1` sets
+`IronworksOfficialPublish=true`. Its Release single-file output uses the existing
+`IronworksTranslator` profile for Stable and Beta, including portable runs and
+`-SkipVelopack`. The publisher isolates its RID build under `bin/Release/official`
+and `obj/Release/official` to keep it out of local incremental builds.
+
+Debug, local Release and ordinary `dotnet publish` use `IronworksTranslator.Debug`.
+The first development launch imports the latest compatible installed settings once.
+Only model storage is shared. Do not set the publisher property in local profiles.
+
 ## Settings Schema Compatibility
 
 Persisted settings files are isolated by schema version so reinstalling an older
@@ -205,4 +217,4 @@ For local Beta update testing, build two different Beta versions into `Releases\
 
 ## Why Not Visual Studio Publish?
 
-Visual Studio builds may not run GitVersion correctly for this WPF project. Use `publish-release.ps1` or equivalent `dotnet restore`, `dotnet build -c Release`, and `dotnet publish` commands for release builds.
+Visual Studio builds may not run GitVersion correctly for this WPF project. Use `publish-release.ps1` for release builds so the app uses the installed user data profile.

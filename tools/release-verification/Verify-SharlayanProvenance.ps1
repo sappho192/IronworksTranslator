@@ -20,7 +20,7 @@ param(
     [string]$TargetFramework = "net10.0",
     [string[]]$BuiltDllPaths = @(
         "src\IronworksTranslator\bin\Release\net10.0-windows\Sharlayan.dll",
-        "src\IronworksTranslator\bin\Release\net10.0-windows\win-x64\Sharlayan.dll"
+        "src\IronworksTranslator\bin\Release\official\net10.0-windows\win-x64\Sharlayan.dll"
     ),
     [switch]$CheckBuiltDlls,
     [switch]$FailOnNonOfficialNuGetSource,

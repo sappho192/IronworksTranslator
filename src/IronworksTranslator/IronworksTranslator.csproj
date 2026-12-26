@@ -27,6 +27,13 @@
     <DefineConstants Condition="'$(IronworksReleaseChannel)' == 'Beta'">$(DefineConstants);IRONWORKS_BETA</DefineConstants>
   </PropertyGroup>
 
+  <!-- Keep the publisher's binaries out of Visual Studio's incremental build outputs. -->
+  <PropertyGroup Condition="'$(IronworksOfficialPublish)' == 'true' And '$(Configuration)' == 'Release' And '$(PublishSingleFile)' == 'true'">
+    <DefineConstants>$(DefineConstants);IRONWORKS_OFFICIAL_PUBLISH</DefineConstants>
+    <OutputPath>bin/Release/official/</OutputPath>
+    <IntermediateOutputPath>obj/Release/official/</IntermediateOutputPath>
+  </PropertyGroup>
+
   <ItemGroup>
     <ApplicationDefinition Remove="App.xaml" />
     <Page Include="App.xaml" />

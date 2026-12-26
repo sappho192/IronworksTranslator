@@ -143,7 +143,12 @@ Installer note:
 
 ## 6. Update Check In Development Build
 
-Run the app directly from `bin`, `publish`, or Visual Studio.
+Use a disposable Windows test profile. Run local Debug and Release from Visual Studio
+or the normal build output, then repeat after running `publish-release.ps1`.
+
+- Confirm both local builds and a plain `dotnet publish` use `IronworksTranslator.Debug` for roaming settings, logs and caches.
+- Change a local setting and verify the installed settings remain unchanged. Restart the local app and verify the change persists.
+- Confirm the script's published app uses `IronworksTranslator` even before installation. Both profiles share the model directory.
 
 Expected result:
 
