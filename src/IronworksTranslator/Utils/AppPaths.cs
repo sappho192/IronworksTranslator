@@ -7,7 +7,13 @@ namespace IronworksTranslator.Utils
 {
     public static class AppPaths
     {
-        private const string AppFolderName = "IronworksTranslator";
+        private const string StableFolderName = "IronworksTranslator";
+#if !IRONWORKS_OFFICIAL_PUBLISH
+        private const string AppFolderName = StableFolderName + ".Debug";
+#else
+        private const string AppFolderName = StableFolderName;
+#endif
+
         // Increment this before shipping any persisted change that an older
         // application may not deserialize. Never reuse an existing schema file.
         internal const int SettingsSchemaVersion = 7;
@@ -53,8 +59,8 @@ namespace IronworksTranslator.Utils
             "glossary.meta.json");
 
         public static string ModelDirectory { get; } = Path.Combine(
-            DataDirectory,
-            "model");
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            StableFolderName, "data", "model");
 
         public static void EnsureDirectories()
         {
@@ -70,11 +76,42 @@ namespace IronworksTranslator.Utils
         {
             EnsureDirectories();
 
+#if !IRONWORKS_OFFICIAL_PUBLISH
+            // Do not import settings or models from the working directory in a development build.
+            InitializeDevelopmentSettings(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), StableFolderName),
+                RoamingAppDataDirectory, SettingsSchemaVersion);
+#else
             foreach (var baseDirectory in GetLegacyBaseDirectories())
             {
                 MigrateLegacyFile(Path.Combine(baseDirectory, "settings.yaml"), LegacySettingsFilePath);
                 MigrateLegacyMiLMMTModels(baseDirectory);
             }
+#endif
+        }
+
+        internal static void InitializeDevelopmentSettings(string stableDirectory, string developmentDirectory, int schemaVersion)
+        {
+            // Logging creates the directory before settings load. Track initialization separately
+            // so a reset or schema change never imports the Stable profile a second time.
+            Directory.CreateDirectory(developmentDirectory);
+            var marker = Path.Combine(developmentDirectory, ".settings-initialized");
+            if (File.Exists(marker))
+                return;
+
+            if (!File.Exists(Path.Combine(developmentDirectory, "settings.yaml")) &&
+                !Directory.EnumerateFiles(developmentDirectory, "settings.v*.yaml").Any())
+            {
+                var current = GetSettingsFilePath(stableDirectory, schemaVersion);
+                var source = File.Exists(current) ? current : FindSettingsMigrationSourcePath(stableDirectory, schemaVersion);
+                if (source != null)
+                {
+                    // Preserve the schema name so normal migration only operates on the development copy.
+                    CopySnapshot(source, Path.Combine(developmentDirectory, Path.GetFileName(source)));
+                }
+            }
+
+            using var initialized = File.Open(marker, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
         }
 
         public static string? FindSettingsMigrationSourcePath()
@@ -143,13 +180,10 @@ namespace IronworksTranslator.Utils
                 return;
             }
 
-            string? tempPath = null;
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-                tempPath = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
-                File.Copy(sourcePath, tempPath, overwrite: true);
-                File.Move(tempPath, destinationPath, overwrite: false);
+                CopySnapshot(sourcePath, destinationPath);
                 Log.Information(
                     "Migrated legacy user file from {SourcePath} to {DestinationPath}",
                     sourcePath,
@@ -163,12 +197,23 @@ namespace IronworksTranslator.Utils
                     sourcePath,
                     destinationPath);
             }
+        }
+
+        private static void CopySnapshot(string sourcePath, string destinationPath)
+        {
+            var tempPath = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.Copy(sourcePath, tempPath, overwrite: false);
+                File.Move(tempPath, destinationPath, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(destinationPath))
+            {
+                // Another instance initialized this profile first.
+            }
             finally
             {
-                if (!string.IsNullOrEmpty(tempPath) && File.Exists(tempPath))
-                {
-                    try { File.Delete(tempPath); } catch { }
-                }
+                try { File.Delete(tempPath); } catch (IOException) { }
             }
         }
 

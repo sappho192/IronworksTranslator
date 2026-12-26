@@ -139,3 +139,13 @@ Windows 10 64bit 이상
 ![image](images/npc-settings-07.png)
 
 중요한 점은 4가지 로그 필터 중에 단 한 곳에만 NPC Dialogue가 체크되어있도록 하는 것이니 참고해주세요.
+
+## 개발용 빌드의 사용자 데이터
+
+Visual Studio의 Debug와 Release, 일반 `dotnet build`, `dotnet run`, `dotnet publish`는 모두 같은 개발용 설정을 사용합니다. 설정은 `%APPDATA%\IronworksTranslator.Debug`에, 로그와 용어집·Sharlayan 캐시는 `%LOCALAPPDATA%\IronworksTranslator.Debug`에 저장됩니다.
+
+개발용 앱을 처음 실행할 때 기존 개발용 설정이 없으면 Stable 설정 중 현재 스키마와 호환되는 가장 최근 버전을 한 번 복사합니다. API 키 등 설정 파일에 저장된 값도 함께 복사됩니다. 호환되는 설정이 없으면 기본값으로 시작합니다. 이후에는 두 환경의 설정이 서로 동기화되지 않습니다.
+
+`publish-release.ps1`이 생성한 Stable과 Beta 배포본은 설치 여부와 관계없이 기존 `IronworksTranslator` 폴더를 사용합니다. `-SkipVelopack`으로 만든 배포본도 마찬가지입니다.
+
+번역 모델은 모든 빌드가 `%LOCALAPPDATA%\IronworksTranslator\data\model`에서 공유합니다. 한쪽에서 모델을 삭제하거나 교체하면 다른 쪽에도 영향을 줍니다.
