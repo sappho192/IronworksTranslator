@@ -33,7 +33,8 @@ namespace IronworksTranslator.Utils.Translator
 
         public override async Task<string> TranslateAsync(string input, TranslationLanguageCode sourceLanguage, TranslationLanguageCode targetLanguage)
         {
-            if (string.IsNullOrWhiteSpace(input) || sourceLanguage == targetLanguage)
+            var autoDetect = IronworksSettings.Instance?.TranslatorSettings?.DeeplAutoSourceLanguage == true;
+            if (string.IsNullOrWhiteSpace(input) || (!autoDetect && sourceLanguage == targetLanguage))
             {
                 return input;
             }
@@ -54,13 +55,14 @@ namespace IronworksTranslator.Utils.Translator
                 return input;
             }
 
-            return await RequestTranslateAsync(input, sourceLanguage, targetLanguage, disposeCts.Token).ConfigureAwait(false);
+            return await RequestTranslateAsync(input, sourceLanguage, targetLanguage, autoDetect, disposeCts.Token).ConfigureAwait(false);
         }
 
         private async Task<string> RequestTranslateAsync(
             string input,
             TranslationLanguageCode sourceLanguage,
             TranslationLanguageCode targetLanguage,
+            bool autoDetect,
             CancellationToken cancellationToken)
         {
             var lockAcquired = false;
@@ -90,7 +92,7 @@ namespace IronworksTranslator.Utils.Translator
                     currentApiKeyIndex = 0;
                 }
 
-                var sourceCode = IronworksSettings.Instance?.TranslatorSettings?.DeeplAutoSourceLanguage == true
+                var sourceCode = autoDetect
                     ? null
                     : GetSourceLanguageCode(sourceLanguage);
                 var targetCode = GetTargetLanguageCode(targetLanguage);

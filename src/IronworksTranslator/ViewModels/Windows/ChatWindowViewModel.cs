@@ -382,7 +382,7 @@ namespace IronworksTranslator.ViewModels.Windows
                     text,
                     sourceLanguage,
                     IsDialogueWindowItem: false,
-                    NeedsTranslation: !ContainsNativeLanguage(emoteBody));
+                    NeedsTranslation: !IsTargetLanguageText(emoteBody, targetLanguage));
             }
 
             if (IsSystemMessage(code))
@@ -411,7 +411,7 @@ namespace IronworksTranslator.ViewModels.Windows
                     text,
                     channel.MajorLanguage,
                     IsDialogueWindowItem: false,
-                    NeedsTranslation: !ContainsNativeLanguage(sourceLine));
+                    NeedsTranslation: !IsTargetLanguageText(sourceLine, targetLanguage));
             }
 
             var decodedLine = FirstNonEmpty(decodedChat.Line, chat.Line);
@@ -445,7 +445,7 @@ namespace IronworksTranslator.ViewModels.Windows
                     text,
                     channel.MajorLanguage,
                     IsDialogueWindowItem: false,
-                    NeedsTranslation: !ContainsNativeLanguage(sentence));
+                    NeedsTranslation: !IsTargetLanguageText(sentence, targetLanguage));
             }
 
             if (IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod
@@ -477,7 +477,7 @@ namespace IronworksTranslator.ViewModels.Windows
                 dialogueText,
                 channel.MajorLanguage,
                 IsDialogueWindowItem: true,
-                NeedsTranslation: !ContainsNativeLanguage(sentence));
+                NeedsTranslation: !IsTargetLanguageText(sentence, targetLanguage));
         }
 
         private static TranslationText CreatePendingTranslationText(
@@ -710,7 +710,7 @@ namespace IronworksTranslator.ViewModels.Windows
             string sentence,
             ClientLanguage configuredSourceLanguage)
         {
-            if (configuredSourceLanguage != ClientLanguage.English &&
+            if (configuredSourceLanguage is ClientLanguage.Japanese or ClientLanguage.Korean &&
                 sentence.HasEnglish() &&
                 !sentence.HasJapanese() &&
                 !sentence.HasKorean())
@@ -807,7 +807,7 @@ namespace IronworksTranslator.ViewModels.Windows
                 TranslationKind = requestKind,
             };
 
-            if (!ContainsNativeLanguage(originalText))
+            if (!IsTargetLanguageText(originalText, (ClientLanguage)text.TargetLanguage))
             {
                 var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
                 var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
@@ -893,8 +893,11 @@ namespace IronworksTranslator.ViewModels.Windows
         {
             ArgumentNullException.ThrowIfNull(translation);
 
-            return translation.TranslatedText is string translatedText
-                ? new DialogueEntry(DialogueKind.ChatLog, translation.Author, translatedText)
+            var body = string.IsNullOrWhiteSpace(translation.TranslatedText)
+                ? translation.OriginalText
+                : translation.TranslatedText;
+            return !string.IsNullOrWhiteSpace(body)
+                ? new DialogueEntry(DialogueKind.ChatLog, translation.Author, body)
                 : null;
         }
 
@@ -1152,20 +1155,24 @@ namespace IronworksTranslator.ViewModels.Windows
             }
         }
 
+        internal static TranslationBatchRequest CreateRetranslationRequest(TranslationText text) =>
+            new(text.OriginalText, text.SourceLanguage, text.TargetLanguage, MiLMMTTranslationKind.Manual);
+
         private async Task ReTranslateParagraphAsync(TranslationParagraph tParagraph, TranslatorEngine api)
         {
-            var tText = tParagraph.Text;
+            var text = tParagraph.Text;
+            var request = CreateRetranslationRequest(text);
             var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(api);
-            string newMessage = await Task.Run(() => TranslateAsync(
-                tText.OriginalText,
-                (ClientLanguage)tText.SourceLanguage,
-                MiLMMTTranslationKind.Manual,
-                CancellationToken.None,
-                api)).ConfigureAwait(false);
-            tText.TranslatedText = newMessage;
-            PopulateTranslationMetadata(tText, api, modelProfile);
-            string translated = string.IsNullOrEmpty(tText.Author) ? newMessage : $"{tText.Author}: {newMessage}";
-            await InvokeOnUiThreadAsync(() => ReplaceTextInParagraph(tParagraph.Paragraph, translated));
+            var newMessage = await Task.Run(() => _translationDispatcher.TranslateAsync(
+                request.Input, request.SourceLanguage, request.TargetLanguage, api, request.RequestKind))
+                .ConfigureAwait(false);
+
+            await InvokeOnUiThreadAsync(() =>
+            {
+                text.TranslatedText = newMessage;
+                PopulateTranslationMetadata(text, api, modelProfile);
+                ReplaceTextInParagraph(tParagraph.Paragraph, GenerateTranslationText(text, text.Author ?? string.Empty));
+            });
         }
 
         private async void DeepLRetranslate_Click(object sender, RoutedEventArgs e)
@@ -1220,15 +1227,27 @@ namespace IronworksTranslator.ViewModels.Windows
                 cancellationToken);
         }
 
-        private static bool ContainsNativeLanguage(string sentence)
+        internal static bool IsTargetLanguageText(string sentence, ClientLanguage target)
         {
-            return IronworksSettings.Instance.TranslatorSettings.ClientLanguage switch
+            // Latin letters alone cannot distinguish English, French and German.
+            if (target is not (ClientLanguage.Japanese or ClientLanguage.Korean))
+                return false;
+
+            var hasLetter = false;
+            foreach (var ch in sentence)
             {
-                ClientLanguage.Japanese => sentence.HasJapanese(),
-                ClientLanguage.Korean => sentence.HasKorean(),
-                ClientLanguage.English => sentence.HasEnglish(),
-                _ => false,
-            };
+                if (!char.IsLetter(ch))
+                    continue;
+
+                if (target == ClientLanguage.Japanese
+                    ? !StringExtension.IsJapaneseLetter(ch)
+                    : !StringExtension.IsKoreanLetter(ch))
+                    return false;
+
+                hasLetter = true;
+            }
+
+            return hasLetter;
         }
 
         public void ChangeChatFontSize(int fontSize)

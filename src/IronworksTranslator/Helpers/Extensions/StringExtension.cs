@@ -2,12 +2,15 @@
 {
     public static class StringExtension
     {
+        internal static bool IsKoreanLetter(char ch) =>
+            (0xAC00 <= ch && ch <= 0xD7A3) || (0x3131 <= ch && ch <= 0x318E);
+
         public static bool HasKorean(this string sentence)
         {
             // (Complete character || Consonant, Vowel)
             foreach (var ch in sentence)
             {
-                if ((0xAC00 <= ch && ch <= 0xD7A3) || (0x3131 <= ch && ch <= 0x318E))
+                if (IsKoreanLetter(ch))
                 {
                     return true;
                 }
@@ -16,12 +19,15 @@
             return false;
         }
 
+        internal static bool IsJapaneseLetter(char ch) =>
+            (ch >= 0x3040 && ch <= 0x309F) || (ch >= 0x30A0 && ch <= 0x30FF) || (ch >= 0x4E00 && ch <= 0x9FBF);
+
         public static bool HasJapanese(this string sentence)
         {
             // 0x3040 -> 0x309F === Hiragana, 0x30A0 -> 0x30FF === Katakana, 0x4E00 -> 0x9FBF === Kanji
             foreach (var ch in sentence)
             {
-                if ((ch >= 0x3040 && ch <= 0x309F) || (ch >= 0x30A0 && ch <= 0x30FF) || (ch >= 0x4E00 && ch <= 0x9FBF))
+                if (IsJapaneseLetter(ch))
                 {
                     return true;
                 }

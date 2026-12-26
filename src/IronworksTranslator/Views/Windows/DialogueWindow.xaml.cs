@@ -143,6 +143,9 @@ namespace IronworksTranslator.Views.Windows
             _ = Task.Run(() => ProcessDialogueAsync(entry));
         }
 
+        internal static bool ShouldTranslateMemoryDialogue(DialogueTranslationMethod method, ChatChannel channel) =>
+            method == DialogueTranslationMethod.MemorySearch && channel.Show;
+
         private async Task ProcessDialogueAsync(DialogueEntry entry)
         {
             try
@@ -152,14 +155,17 @@ namespace IronworksTranslator.Views.Windows
                     return;
                 }
 
-                if (IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod == DialogueTranslationMethod.MemorySearch)
+                var channel = IronworksSettings.Instance.ChannelSettings.NpcDialog;
+                bool IsEnabledForChannel() => ShouldTranslateMemoryDialogue(
+                    IronworksSettings.Instance.TranslatorSettings.DialogueTranslationMethod, channel);
+
+                if (IsEnabledForChannel())
                 {
                     var msg = FfxivTextSanitizer.SanitizeDialogueText(entry.Text);
                     var speaker = FfxivTextSanitizer.SanitizeSpeaker(entry.Speaker);
                     if (!msg.Equals(string.Empty))
                     {
-                        var sourceLanguage =
-                            IronworksSettings.Instance.ChannelSettings.NpcDialog.MajorLanguage;
+                        var sourceLanguage = channel.MajorLanguage;
                         var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
                         var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
                         var targetLanguage =
@@ -200,7 +206,11 @@ namespace IronworksTranslator.Views.Windows
                         {
                             try
                             {
-                                await dispatcher.InvokeAsync(() => AppendDialogueText(displayText, dialogueText));
+                                await dispatcher.InvokeAsync(() =>
+                                {
+                                    if (IsEnabledForChannel())
+                                        AppendDialogueText(displayText, dialogueText);
+                                });
                             }
                             catch (TaskCanceledException)
                             {

@@ -1,4 +1,5 @@
 using IronworksTranslator.Models.Enums;
+using IronworksTranslator.Models.Settings;
 using IronworksTranslator.Utils.Translator;
 
 namespace IronworksTranslator.Tests.Utils;
@@ -32,6 +33,31 @@ public class DeepLAPITranslatorTests
         Assert.Equal("ko", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.Korean));
         Assert.Equal("de", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.German));
         Assert.Equal("fr", DeepLAPITranslator.GetTargetLanguageCode(TranslationLanguageCode.French));
+    }
+
+    [Fact]
+    public async Task AutoDetect_SameChannelAndTarget_StillAttemptsTranslation()
+    {
+        using var scope = IronworksSettings.SuppressAutoSave();
+        var previous = IronworksSettings.Instance;
+        try
+        {
+            IronworksSettings.Instance = IronworksSettings.CreateDefault();
+            var settings = IronworksSettings.Instance.TranslatorSettings!;
+            settings.DeeplApiKeys = [];
+            settings.DeeplAutoSourceLanguage = true;
+            using var translator = new DeepLAPITranslator();
+            var outcomes = new List<bool>();
+            translator.OutcomeReported += (_, outcome) => outcomes.Add(outcome.Succeeded);
+
+            // Reaching the missing-key fallback proves dispatch without contacting DeepL.
+            await translator.TranslateAsync("テスト", TranslationLanguageCode.Korean, TranslationLanguageCode.Korean);
+            Assert.False(Assert.Single(outcomes));
+        }
+        finally
+        {
+            IronworksSettings.Instance = previous;
+        }
     }
 
     [Fact]
