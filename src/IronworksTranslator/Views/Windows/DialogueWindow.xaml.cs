@@ -5,6 +5,7 @@ using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Services;
 using IronworksTranslator.Services.FFXIV;
 using IronworksTranslator.ViewModels.Windows;
+using IronworksTranslator.ViewModels.Dialogs;
 using Serilog;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -170,7 +171,9 @@ namespace IronworksTranslator.Views.Windows
                         var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
                         var targetLanguage =
                             (TranslationLanguageCode)IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-                        var translated = await TranslateAsync(msg, sourceLanguage, engine, speaker).ConfigureAwait(false);
+                        var request = new TranslationBatchRequest(msg, (TranslationLanguageCode)sourceLanguage,
+                            targetLanguage, MiLMMTTranslationKind.Dialogue, speaker);
+                        var result = await _translationDispatcher.TranslateWithSourceAsync(request, engine).ConfigureAwait(false);
                         var translatedSpeaker = await DialogueSpeakerTranslation.TranslateOrOriginalAsync(
                             speaker,
                             (speakerName, _) => TranslateAsync(speakerName, sourceLanguage, engine),
@@ -187,19 +190,18 @@ namespace IronworksTranslator.Views.Windows
                                     : null).ConfigureAwait(false);
                         var displayText = DialogueTextFormatter.Format(
                             translatedSpeaker,
-                            translated);
+                            result?.Text ?? msg);
 
                         var dialogueText = new TranslationText(
                             msg,
                             (TranslationLanguageCode)sourceLanguage,
                             targetLanguage)
                         {
-                            TranslatedText = translated,
                             Author = translatedSpeaker,
                             OriginalSpeaker = speaker,
                             TranslationKind = MiLMMTTranslationKind.Dialogue,
                         };
-                        ChatWindowViewModel.PopulateTranslationMetadata(dialogueText, engine, modelProfile);
+                        ChatWindowViewModel.ApplyTranslationResult(dialogueText, result, engine, modelProfile);
 
                         var dispatcher = Application.Current?.Dispatcher;
                         if (dispatcher != null && !dispatcher.HasShutdownStarted && Volatile.Read(ref _disposed) == 0)
@@ -301,7 +303,7 @@ namespace IronworksTranslator.Views.Windows
                 ? tbDialogueTextBox.CaretIndex
                 : tbDialogueTextBox.GetCharacterIndexFromPoint(Mouse.GetPosition(tbDialogueTextBox), snapToText: true);
             _contextMenuTargetDialogue = ResolveDialogueAtIndex(charIndex);
-            if (_contextMenuTargetDialogue == null)
+            if (!TranslationReportViewModel.CanReport(_contextMenuTargetDialogue))
             {
                 e.Handled = true;
             }

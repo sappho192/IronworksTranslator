@@ -3,11 +3,64 @@ using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Utils.Translator;
 using IronworksTranslator.ViewModels.Dialogs;
+using IronworksTranslator.ViewModels.Windows;
+using IronworksTranslator.Services;
 
 namespace IronworksTranslator.Tests.ViewModels;
 
 public class TranslationReportViewModelTests
 {
+    [Theory]
+    [InlineData("FR", TranslationLanguageCode.French)]
+    [InlineData("de", TranslationLanguageCode.German)]
+    [InlineData("JA", TranslationLanguageCode.Japanese)]
+    [InlineData("KO", TranslationLanguageCode.Korean)]
+    [InlineData("EN-US", TranslationLanguageCode.English)]
+    public void DeepLAutoDetect_ReportsDetectedSourceEvenWhenTextIsUnchanged(
+        string code, TranslationLanguageCode expected)
+    {
+        var text = new TranslationText("Sample", TranslationLanguageCode.English, TranslationLanguageCode.English);
+        var result = DeepLAPITranslator.FromDetectedLanguage(text.OriginalText, code);
+        ChatWindowViewModel.ApplyTranslationResult(text, result, TranslatorEngine.DeepL_API, null);
+
+        Assert.True(TranslationReportViewModel.CanReport(text));
+        var payload = CreateViewModel(text).BuildRequest("1.0.0");
+        Assert.Equal(expected.ToString(), payload.SourceLanguage);
+        Assert.Equal("English", payload.TargetLanguage);
+        Assert.Equal(expected, ChatWindowViewModel.CreateRetranslationRequest(text).SourceLanguage);
+    }
+
+    [Theory]
+    [InlineData("ES")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void DeepLAutoDetect_UnknownLanguageDisplaysResultWithoutEnablingReport(string? code)
+    {
+        var text = new TranslationText("Sample", TranslationLanguageCode.French, TranslationLanguageCode.English);
+        var result = DeepLAPITranslator.FromDetectedLanguage("Translated", code);
+        ChatWindowViewModel.ApplyTranslationResult(text, result, TranslatorEngine.DeepL_API, null);
+
+        Assert.Equal("Translated", text.TranslatedText);
+        Assert.False(TranslationReportViewModel.CanReport(text));
+    }
+
+    [Theory]
+    [InlineData(TranslatorEngine.Papago)]
+    [InlineData(TranslatorEngine.Anyder)]
+    public async Task SameLanguage_SkipsSingleAndBatchWithoutRecordingEngine(TranslatorEngine engine)
+    {
+        var text = new TranslationText("Sample", TranslationLanguageCode.English, TranslationLanguageCode.English);
+        Assert.False(TranslationDispatcher.ShouldDispatch(engine, text.SourceLanguage, text.TargetLanguage));
+        var dispatcher = new TranslationDispatcher(null!, null!, null!);
+        var request = new TranslationBatchRequest(text.OriginalText, text.SourceLanguage, text.TargetLanguage);
+        var result = await dispatcher.TranslateWithSourceAsync(request, engine, TestContext.Current.CancellationToken);
+        ChatWindowViewModel.ApplyTranslationResult(text, result, engine, null);
+
+        Assert.Null(text.TranslatedText);
+        Assert.Null(text.Engine);
+        Assert.False(TranslationReportViewModel.CanReport(text));
+    }
+
     [Fact]
     public void InitialState_StartsWithCurrentTranslationAndCannotSubmitUntilChanged()
     {

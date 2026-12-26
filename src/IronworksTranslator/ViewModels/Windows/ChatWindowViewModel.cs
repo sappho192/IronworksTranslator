@@ -247,7 +247,7 @@ namespace IronworksTranslator.ViewModels.Windows
                 var preparedIndex = prepared.Count;
                 prepared.Add(item);
 
-                if (item.NeedsTranslation)
+                if (item.NeedsTranslation && TranslationDispatcher.ShouldDispatch(engine, item.Text.SourceLanguage, targetCode))
                 {
                     requestItemIndices.Add(preparedIndex);
                     batchRequests.Add(new TranslationBatchRequest(
@@ -811,18 +811,26 @@ namespace IronworksTranslator.ViewModels.Windows
             {
                 var engine = IronworksSettings.Instance.TranslatorSettings.TranslatorEngine;
                 var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
-                text.TranslatedText = await TranslateAsync(
-                    originalText,
-                    sourceLanguage,
-                    requestKind,
-                    cancellationToken,
-                    engine,
-                    speakerName: requestKind == MiLMMTTranslationKind.Dialogue ? author : null);
+                var request = new TranslationBatchRequest(originalText, text.SourceLanguage, text.TargetLanguage,
+                    requestKind, requestKind == MiLMMTTranslationKind.Dialogue ? author : null);
+                var result = await _translationDispatcher.TranslateWithSourceAsync(request, engine, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                PopulateTranslationMetadata(text, engine, modelProfile);
+                ApplyTranslationResult(text, result, engine, modelProfile);
             }
 
             return text;
+        }
+
+        internal static void ApplyTranslationResult(
+            TranslationText text, TranslationResult? result, TranslatorEngine engine, LocalModelProfile? profile)
+        {
+            if (result is not { } translated)
+                return;
+
+            text.TranslatedText = translated.Text;
+            text.HasKnownSourceLanguage = translated.SourceLanguage.HasValue;
+            text.SourceLanguage = translated.SourceLanguage ?? text.SourceLanguage;
+            PopulateTranslationMetadata(text, engine, profile);
         }
 
         internal static void PopulateTranslationMetadata(
@@ -1163,14 +1171,14 @@ namespace IronworksTranslator.ViewModels.Windows
             var text = tParagraph.Text;
             var request = CreateRetranslationRequest(text);
             var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(api);
-            var newMessage = await Task.Run(() => _translationDispatcher.TranslateAsync(
-                request.Input, request.SourceLanguage, request.TargetLanguage, api, request.RequestKind))
+            var result = await Task.Run(() => _translationDispatcher.TranslateWithSourceAsync(request, api))
                 .ConfigureAwait(false);
+            if (result == null)
+                return;
 
             await InvokeOnUiThreadAsync(() =>
             {
-                text.TranslatedText = newMessage;
-                PopulateTranslationMetadata(text, api, modelProfile);
+                ApplyTranslationResult(text, result, api, modelProfile);
                 ReplaceTextInParagraph(tParagraph.Paragraph, GenerateTranslationText(text, text.Author ?? string.Empty));
             });
         }

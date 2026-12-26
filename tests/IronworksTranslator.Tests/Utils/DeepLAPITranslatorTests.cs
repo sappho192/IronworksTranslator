@@ -1,5 +1,6 @@
 using IronworksTranslator.Models.Enums;
 using IronworksTranslator.Models.Settings;
+using IronworksTranslator.Services;
 using IronworksTranslator.Utils.Translator;
 
 namespace IronworksTranslator.Tests.Utils;
@@ -51,7 +52,11 @@ public class DeepLAPITranslatorTests
             translator.OutcomeReported += (_, outcome) => outcomes.Add(outcome.Succeeded);
 
             // Reaching the missing-key fallback proves dispatch without contacting DeepL.
-            await translator.TranslateAsync("テスト", TranslationLanguageCode.Korean, TranslationLanguageCode.Korean);
+            var dispatcher = new TranslationDispatcher(null!, translator, null!);
+            var request = new TranslationBatchRequest("テスト", TranslationLanguageCode.Korean, TranslationLanguageCode.Korean);
+            var result = await dispatcher.TranslateWithSourceAsync(
+                request, TranslatorEngine.DeepL_API, TestContext.Current.CancellationToken);
+            Assert.Null(result);
             Assert.False(Assert.Single(outcomes));
         }
         finally
