@@ -47,8 +47,8 @@ public class BiggsWorkerTests
         using var worker = new BiggsWorker(httpClient, "https://pointer.test/database.json");
         var payload = CreateSamplePayload();
 
-        var first = await worker.SubmitReportAsync(payload);
-        var second = await worker.SubmitReportAsync(payload);
+        var first = await worker.SubmitReportAsync(payload, TestContext.Current.CancellationToken);
+        var second = await worker.SubmitReportAsync(payload, TestContext.Current.CancellationToken);
 
         Assert.True(first.IsSuccess);
         Assert.True(second.IsSuccess);
@@ -196,7 +196,7 @@ public class BiggsWorkerTests
         using var httpClient = new HttpClient(handler);
         using var worker = new BiggsWorker(httpClient, "https://pointer.test/database.json");
 
-        var result = await worker.SubmitReportAsync(CreateSamplePayload());
+        var result = await worker.SubmitReportAsync(CreateSamplePayload(), TestContext.Current.CancellationToken);
 
         Assert.False(result.IsSuccess);
         Assert.Contains("1027", result.ErrorMessage);
