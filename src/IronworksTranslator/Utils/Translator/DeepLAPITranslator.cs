@@ -24,6 +24,14 @@ namespace IronworksTranslator.Utils.Translator
         private string? activeApiKey;
         private int currentApiKeyIndex;
         private int disposed;
+        private readonly Func<HttpClientAndDisposeFlag>? clientFactory;
+
+        public DeepLAPITranslator() { }
+
+        internal DeepLAPITranslator(Func<HttpClientAndDisposeFlag> clientFactory)
+        {
+            this.clientFactory = clientFactory;
+        }
 
         public override string Translate(string input, TranslationLanguageCode sourceLanguage, TranslationLanguageCode targetLanguage)
         {
@@ -31,36 +39,50 @@ namespace IronworksTranslator.Utils.Translator
             return Task.Run(() => TranslateAsync(input, sourceLanguage, targetLanguage)).GetAwaiter().GetResult();
         }
 
-        public override async Task<string> TranslateAsync(string input, TranslationLanguageCode sourceLanguage, TranslationLanguageCode targetLanguage)
+        public override async Task<string> TranslateAsync(string input, TranslationLanguageCode sourceLanguage, TranslationLanguageCode targetLanguage) =>
+            (await TranslateWithSourceAsync(input, sourceLanguage, targetLanguage).ConfigureAwait(false))?.Text ?? input;
+
+        internal static TranslationResult FromDetectedLanguage(string text, string? detectedCode)
         {
-            if (string.IsNullOrWhiteSpace(input) || sourceLanguage == targetLanguage)
+            var code = detectedCode?.Split('-')[0];
+            var language = TranslationLanguageList.DeepL.FirstOrDefault(
+                item => string.Equals(item.WebCode, code, StringComparison.OrdinalIgnoreCase));
+            return new TranslationResult(text, language?.Code);
+        }
+
+        internal async Task<TranslationResult?> TranslateWithSourceAsync(
+            string input, TranslationLanguageCode sourceLanguage, TranslationLanguageCode targetLanguage)
+        {
+            var autoDetect = IronworksSettings.Instance?.TranslatorSettings?.DeeplAutoSourceLanguage == true;
+            if (string.IsNullOrWhiteSpace(input) || (!autoDetect && sourceLanguage == targetLanguage))
             {
-                return input;
+                return null;
             }
 
             if (Volatile.Read(ref disposed) != 0)
             {
-                return input;
+                return null;
             }
 
             if (!SupportedSourceLanguages.Contains(sourceLanguage))
             {
                 Log.Error("Unsupported sourceLanguage");
-                return input;
+                return null;
             }
             if (!SupportedTargetLanguages.Contains(targetLanguage))
             {
                 Log.Error("Unsupported targetLanguage");
-                return input;
+                return null;
             }
 
-            return await RequestTranslateAsync(input, sourceLanguage, targetLanguage, disposeCts.Token).ConfigureAwait(false);
+            return await RequestTranslateAsync(input, sourceLanguage, targetLanguage, autoDetect, disposeCts.Token).ConfigureAwait(false);
         }
 
-        private async Task<string> RequestTranslateAsync(
+        private async Task<TranslationResult?> RequestTranslateAsync(
             string input,
             TranslationLanguageCode sourceLanguage,
             TranslationLanguageCode targetLanguage,
+            bool autoDetect,
             CancellationToken cancellationToken)
         {
             var lockAcquired = false;
@@ -71,7 +93,7 @@ namespace IronworksTranslator.Utils.Translator
 
                 if (Volatile.Read(ref disposed) != 0)
                 {
-                    return input;
+                    return null;
                 }
 
                 var keys = GetConfiguredApiKeys();
@@ -80,7 +102,7 @@ namespace IronworksTranslator.Utils.Translator
                     ResetClientLocked();
                     Log.Warning("DeepL translation requested, but no DeepL API key is configured.");
                     ReportTranslationFailed();
-                    return input;
+                    return null;
                 }
 
                 // If the active key was removed from settings, discard the stale client.
@@ -90,14 +112,14 @@ namespace IronworksTranslator.Utils.Translator
                     currentApiKeyIndex = 0;
                 }
 
-                var sourceCode = IronworksSettings.Instance?.TranslatorSettings?.DeeplAutoSourceLanguage == true
+                var sourceCode = autoDetect
                     ? null
                     : GetSourceLanguageCode(sourceLanguage);
                 var targetCode = GetTargetLanguageCode(targetLanguage);
                 if (string.IsNullOrEmpty(targetCode))
                 {
                     Log.Error("Unsupported DeepL target language: {TargetLanguage}", targetLanguage);
-                    return input;
+                    return null;
                 }
 
                 for (var attempt = 0; attempt < 2; attempt++)
@@ -108,7 +130,7 @@ namespace IronworksTranslator.Utils.Translator
                         if (!initialized || translator == null)
                         {
                             ReportTranslationFailed();
-                            return input;
+                            return null;
                         }
                     }
 
@@ -120,7 +142,9 @@ namespace IronworksTranslator.Utils.Translator
                             targetLanguageCode: targetCode,
                             cancellationToken: cancellationToken).ConfigureAwait(false);
                         ReportTranslationSucceeded();
-                        return translated.Text;
+                        return autoDetect
+                            ? FromDetectedLanguage(translated.Text, translated.DetectedSourceLanguageCode)
+                            : new TranslationResult(translated.Text, sourceLanguage);
                     }
                     catch (Exception ex) when (ex is AuthorizationException or QuotaExceededException)
                     {
@@ -133,23 +157,23 @@ namespace IronworksTranslator.Utils.Translator
                         if (!TryGetNextApiKeyIndex(currentApiKeyIndex, keys.Count, attempt, out currentApiKeyIndex))
                         {
                             ReportTranslationFailed(ex);
-                            return input;
+                            return null;
                         }
                     }
                 }
 
                 ReportTranslationFailed();
-                return input;
+                return null;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                return input;
+                return null;
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Error translating with DeepL. SourceLanguage: {SourceLanguage}, TargetLanguage: {TargetLanguage}", sourceLanguage, targetLanguage);
                 ReportTranslationFailed(ex);
-                return input;
+                return null;
             }
             finally
             {
@@ -256,6 +280,9 @@ namespace IronworksTranslator.Utils.Translator
                         AppVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0"
                     }
                 };
+
+                if (clientFactory != null)
+                    options.ClientFactory = clientFactory;
 
                 DeepL.Translator candidate;
                 try

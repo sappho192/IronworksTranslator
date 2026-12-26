@@ -40,7 +40,7 @@ translator.fallback.download.notice: "Papago and DeepL are unavailable, so a loc
 translator.fallback.download.failed: "Could not download the local translation model. Please check your internet connection. It will be retried in {0} minutes."
 
 milmmt.upgrade.title: "Anyder v0.1 Model Update"
-milmmt.upgrade.description: "The new Anyder v0.1 local translation model ({0}, about {1:N2} GB) is now available with upgraded FFXIV terminology, 8-register NPC speech styles, and multilingual quality. Download it now?\n\nIf you choose Later, translation will continue using your existing model, and you can download Anyder anytime in Settings."
+milmmt.upgrade.description: "The new Anyder v0.1 local translation model ({0}, about {1:N2} GB) is now available with upgraded FFXIV terminology, 8-register NPC speech styles, and multilingual quality. Download it now? If you choose Later, translation will continue using your existing model, and you can download Anyder anytime in Settings."
 milmmt.upgrade.download_now: "Download now"
 milmmt.upgrade.later: "Later (keep using existing model)"
 milmmt.upgrade.cleanup.title: "Clean up previous local translation models"
@@ -73,7 +73,7 @@ dashboard.translator.disabled.description: "Enable the translator to read in-gam
 
 dashboard.chat.show: "Show chat window"
 dashboard.dialogue.show: "Show dialogue window"
-dashboard.dialogue.show.disable_in_chat.confirm: "\"Show NPC dialogue in the chat translation window\" is currently enabled.\nShowing the dialogue window will turn off that setting and display NPC dialogue in the separate dialogue window instead. Continue?"
+dashboard.dialogue.show.disable_in_chat.confirm: "\"Show NPC dialogue in the chat translation window\" is currently enabled. Showing the dialogue window will turn off that setting and display NPC dialogue in the separate dialogue window instead. Continue?"
 dashboard.chat.draggable: "Enable moving chat/dialogue window"
 dashboard.chat.resizable: "Enable resizing chat/dialogue window"
 dashboard.chat.position.reset: "Reset chat window position"

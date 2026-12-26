@@ -18,6 +18,7 @@ namespace IronworksTranslator.ViewModels.Dialogs
         public static bool CanReport(TranslationText? translationText)
         {
             return translationText != null
+                && translationText.HasKnownSourceLanguage
                 && !string.IsNullOrWhiteSpace(translationText.OriginalText)
                 && translationText.OriginalText.Length <= MaxTextLength
                 && !string.IsNullOrWhiteSpace(translationText.TranslatedText)

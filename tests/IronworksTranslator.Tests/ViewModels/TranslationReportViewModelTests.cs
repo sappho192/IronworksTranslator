@@ -1,13 +1,135 @@
 using IronworksTranslator.Models.Cloudflare;
 using IronworksTranslator.Models.Enums;
+using IronworksTranslator.Models.Settings;
 using IronworksTranslator.Models.Translator;
 using IronworksTranslator.Utils.Translator;
 using IronworksTranslator.ViewModels.Dialogs;
+using IronworksTranslator.ViewModels.Windows;
+using IronworksTranslator.Services;
 
 namespace IronworksTranslator.Tests.ViewModels;
 
 public class TranslationReportViewModelTests
 {
+    [Theory]
+    [InlineData("FR", TranslationLanguageCode.French)]
+    [InlineData("de", TranslationLanguageCode.German)]
+    [InlineData("JA", TranslationLanguageCode.Japanese)]
+    [InlineData("KO", TranslationLanguageCode.Korean)]
+    [InlineData("EN-US", TranslationLanguageCode.English)]
+    public void DeepLAutoDetect_ReportsDetectedSourceEvenWhenTextIsUnchanged(
+        string code, TranslationLanguageCode expected)
+    {
+        var text = new TranslationText("Sample", TranslationLanguageCode.English, TranslationLanguageCode.English);
+        var result = DeepLAPITranslator.FromDetectedLanguage(text.OriginalText, code);
+        ChatWindowViewModel.ApplyTranslationResult(text, result, TranslatorEngine.DeepL_API, null);
+
+        Assert.True(TranslationReportViewModel.CanReport(text));
+        var payload = CreateViewModel(text).BuildRequest("1.0.0");
+        Assert.Equal(expected.ToString(), payload.SourceLanguage);
+        Assert.Equal("English", payload.TargetLanguage);
+        Assert.Equal(expected, ChatWindowViewModel.CreateRetranslationRequest(text).SourceLanguage);
+    }
+
+    [Theory]
+    [InlineData("ES")]
+    [InlineData(null)]
+    [InlineData("")]
+    public void DeepLAutoDetect_UnknownLanguageDisplaysResultWithoutEnablingReport(string? code)
+    {
+        var text = new TranslationText("Sample", TranslationLanguageCode.French, TranslationLanguageCode.English);
+        var result = DeepLAPITranslator.FromDetectedLanguage("Translated", code);
+        ChatWindowViewModel.ApplyTranslationResult(text, result, TranslatorEngine.DeepL_API, null);
+
+        Assert.Equal("Translated", text.TranslatedText);
+        Assert.False(TranslationReportViewModel.CanReport(text));
+    }
+
+    [Theory]
+    [InlineData(TranslatorEngine.Papago)]
+    [InlineData(TranslatorEngine.Anyder)]
+    public async Task SameLanguage_SkipsSingleWithoutRecordingEngine(TranslatorEngine engine)
+    {
+        var text = new TranslationText("Sample", TranslationLanguageCode.English, TranslationLanguageCode.English);
+        var dispatcher = new TranslationDispatcher(null!, null!, null!);
+        var request = new TranslationBatchRequest(text.OriginalText, text.SourceLanguage, text.TargetLanguage);
+        var result = await dispatcher.TranslateWithSourceAsync(request, engine, TestContext.Current.CancellationToken);
+        ChatWindowViewModel.ApplyTranslationResult(text, result, engine, null);
+
+        Assert.Null(text.TranslatedText);
+        Assert.Null(text.Engine);
+        Assert.False(TranslationReportViewModel.CanReport(text));
+    }
+
+    [Fact]
+    public async Task AnyderBatch_SkipsEqualLanguagesAndPreservesResultAlignment()
+    {
+        var first = new TranslationText("Bonjour", TranslationLanguageCode.French, TranslationLanguageCode.English);
+        var skipped = new TranslationText("Hello", TranslationLanguageCode.English, TranslationLanguageCode.English);
+        var last = new TranslationText("Danke", TranslationLanguageCode.German, TranslationLanguageCode.English);
+        IReadOnlyList<TranslationBatchRequest>? sent = null;
+        await ChatWindowViewModel.TranslatePendingBatchAsync([first, skipped, last], TranslatorEngine.Anyder,
+            requests =>
+            {
+                sent = requests;
+                return Task.FromResult<IReadOnlyList<string>>(["Hello", "Thanks"]);
+            });
+
+        Assert.NotNull(sent);
+        Assert.Equal(["Bonjour", "Danke"], sent.Select(request => request.Input));
+        Assert.Equal("Hello", first.TranslatedText);
+        Assert.Equal("Thanks", last.TranslatedText);
+        Assert.All(new[] { first, last }, item =>
+        {
+            Assert.Equal(TranslatorEngine.Anyder, item.Engine);
+            Assert.True(TranslationReportViewModel.CanReport(item));
+        });
+        Assert.Null(skipped.TranslatedText);
+        Assert.Null(skipped.Engine);
+        Assert.Null(skipped.ModelId);
+        Assert.False(TranslationReportViewModel.CanReport(skipped));
+    }
+
+    [Fact]
+    public async Task Retranslation_PreservesReportedLanguagePairAfterTargetChange()
+    {
+        using var scope = IronworksSettings.SuppressAutoSave();
+        var previous = IronworksSettings.Instance;
+        try
+        {
+            IronworksSettings.Instance = IronworksSettings.CreateDefault();
+            var text = new TranslationText("テスト", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean)
+            {
+                TranslatedText = "이전 결과",
+                Engine = TranslatorEngine.Anyder,
+                ModelId = "old-model"
+            };
+            IronworksSettings.Instance.TranslatorSettings!.ClientLanguage = ClientLanguage.English;
+            await ChatWindowViewModel.RetranslateAsync(text, TranslatorEngine.Papago, request =>
+            {
+                Assert.Equal("テスト", request.Input);
+                Assert.Equal(TranslationLanguageCode.Japanese, request.SourceLanguage);
+                Assert.Equal(TranslationLanguageCode.Korean, request.TargetLanguage);
+                return Task.FromResult<TranslationResult?>(new("테스트", TranslationLanguageCode.Japanese));
+            }, apply =>
+            {
+                apply();
+                return Task.CompletedTask;
+            });
+
+            var payload = CreateViewModel(text).BuildRequest("1.0.0");
+            Assert.Equal("Japanese", payload.SourceLanguage);
+            Assert.Equal("Korean", payload.TargetLanguage);
+            Assert.Equal("테스트", payload.OriginalTranslation);
+            Assert.Equal("Papago", payload.Engine);
+            Assert.Null(payload.ModelId);
+        }
+        finally
+        {
+            IronworksSettings.Instance = previous;
+        }
+    }
+
     [Fact]
     public void InitialState_StartsWithCurrentTranslationAndCannotSubmitUntilChanged()
     {

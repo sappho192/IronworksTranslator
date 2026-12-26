@@ -18,6 +18,9 @@ namespace IronworksTranslator.Services
     {
         TranslatorBase GetTranslator(TranslatorEngine? engineOverride = null);
 
+        Task<TranslationResult?> TranslateWithSourceAsync(
+            TranslationBatchRequest request, TranslatorEngine engine, CancellationToken cancellationToken = default);
+
         Task<string> TranslateAsync(
             string input,
             TranslationLanguageCode sourceLanguage,
@@ -61,6 +64,27 @@ namespace IronworksTranslator.Services
                 TranslatorEngine.Anyder => _miLMMTTranslator,
                 _ => _papagoTranslator,
             };
+        }
+
+        // DeepL makes its own same-language decision using the request's auto-detect setting.
+        internal static bool ShouldDispatch(TranslatorEngine engine, TranslationLanguageCode source, TranslationLanguageCode target) =>
+            engine == TranslatorEngine.DeepL_API || source != target;
+
+        public async Task<TranslationResult?> TranslateWithSourceAsync(
+            TranslationBatchRequest request, TranslatorEngine engine, CancellationToken cancellationToken = default)
+        {
+            if (!ShouldDispatch(engine, request.SourceLanguage, request.TargetLanguage))
+                return null;
+
+            if (engine == TranslatorEngine.DeepL_API)
+            {
+                return await _deepLTranslator.TranslateWithSourceAsync(
+                    request.Input, request.SourceLanguage, request.TargetLanguage).ConfigureAwait(false);
+            }
+
+            var text = await TranslateAsync(request.Input, request.SourceLanguage, request.TargetLanguage,
+                engine, request.RequestKind, request.SpeakerName, cancellationToken).ConfigureAwait(false);
+            return new TranslationResult(text, request.SourceLanguage);
         }
 
         public async Task<string> TranslateAsync(
