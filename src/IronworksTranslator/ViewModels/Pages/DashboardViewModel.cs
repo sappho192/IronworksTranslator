@@ -22,15 +22,19 @@ using WpfScreenHelper;
 
 namespace IronworksTranslator.ViewModels.Pages
 {
-    public partial class DashboardViewModel : ObservableRecipient
+    public partial class DashboardViewModel : ObservableRecipient, IDisposable
     {
-        private readonly AppUpdateService _appUpdateService;
-        private readonly GitHubReleaseNotesService _releaseNotesService;
-        private readonly ChatLookupService _chatLookupService;
+        private readonly AppUpdateService? _appUpdateService;
+        private readonly GitHubReleaseNotesService? _releaseNotesService;
+        private readonly ChatLookupService? _chatLookupService;
+        private readonly UISettings? _observedUiSettings;
+        private readonly ChatUISettings? _observedChatUiSettings;
         private readonly SemaphoreSlim _releaseNotesLoadLock = new(1, 1);
         private readonly StartupReleaseNotesPrompt _startupReleaseNotesPrompt = new();
         private readonly StartupMiLMMTUpgradePrompt _startupMiLMMTUpgradePrompt = new();
         private int _releaseNotesLoaded;
+        private bool _isApplyingDialogueVisibilityToggle;
+        private int _disposed;
 
         [ObservableProperty]
         private bool _isTranslatorActive = false;
@@ -47,14 +51,15 @@ namespace IronworksTranslator.ViewModels.Pages
 
 #pragma warning disable CS8602
         [ObservableProperty]
-        [NotifyPropertyChangedRecipients]
-        private bool _isDialogueWindowVisible = IronworksSettings.Instance.UiSettings.DialogueWindowVisible;
+        private bool _isDialogueWindowVisible = DialogueWindow.IsDialogueWindowEffectivelyVisible(
+            IronworksSettings.Instance?.UiSettings,
+            IronworksSettings.Instance?.ChatUiSettings);
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _isChildWindowDraggable = IronworksSettings.Instance.ChatUiSettings.IsDraggable;
+        private bool _isChildWindowDraggable = IronworksSettings.Instance?.ChatUiSettings?.IsDraggable ?? true;
         [ObservableProperty]
         [NotifyPropertyChangedRecipients]
-        private bool _isChildWindowResizable = IronworksSettings.Instance.ChatUiSettings.IsResizable;
+        private bool _isChildWindowResizable = IronworksSettings.Instance?.ChatUiSettings?.IsResizable ?? true;
 #pragma warning restore CS8602
 
         [ObservableProperty]
@@ -71,12 +76,113 @@ namespace IronworksTranslator.ViewModels.Pages
             AppUpdateService appUpdateService,
             GitHubReleaseNotesService releaseNotesService,
             ChatLookupService chatLookupService)
+            : this(
+                appUpdateService,
+                releaseNotesService,
+                chatLookupService,
+                IronworksSettings.Instance?.UiSettings,
+                IronworksSettings.Instance?.ChatUiSettings)
+        {
+        }
+
+        internal DashboardViewModel(
+            UISettings? uiSettings,
+            ChatUISettings? chatUiSettings)
+            : this(null, null, null, uiSettings, chatUiSettings)
+        {
+        }
+
+        private DashboardViewModel(
+            AppUpdateService? appUpdateService,
+            GitHubReleaseNotesService? releaseNotesService,
+            ChatLookupService? chatLookupService,
+            UISettings? uiSettings,
+            ChatUISettings? chatUiSettings)
         {
             _appUpdateService = appUpdateService;
             _releaseNotesService = releaseNotesService;
             _chatLookupService = chatLookupService;
-            IsTranslatorActive = _chatLookupService.Attached;
+            _observedUiSettings = uiSettings;
+            _observedChatUiSettings = chatUiSettings;
+            if (_observedUiSettings != null)
+            {
+                _observedUiSettings.PropertyChanged += OnDialogueVisibilitySettingsChanged;
+            }
+            if (_observedChatUiSettings != null)
+            {
+                _observedChatUiSettings.PropertyChanged += OnDialogueVisibilitySettingsChanged;
+            }
+            IsDialogueWindowVisible = DialogueWindow.IsDialogueWindowEffectivelyVisible(
+                _observedUiSettings,
+                _observedChatUiSettings);
+            IsTranslatorActive = _chatLookupService?.Attached == true;
             InitTranslatorToggle();
+        }
+
+        private void OnDialogueVisibilitySettingsChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _isApplyingDialogueVisibilityToggle)
+            {
+                return;
+            }
+
+            if (e.PropertyName is not (nameof(ChatUISettings.ShowDialogueInChat) or nameof(UISettings.DialogueWindowVisible)))
+            {
+                return;
+            }
+
+            SyncDialogueWindowVisibleState();
+        }
+
+        internal void SyncDialogueWindowVisibleState()
+        {
+            var effectiveVisible = DialogueWindow.IsDialogueWindowEffectivelyVisible(
+                _observedUiSettings ?? IronworksSettings.Instance?.UiSettings,
+                _observedChatUiSettings ?? IronworksSettings.Instance?.ChatUiSettings);
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.HasShutdownStarted && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(() =>
+                {
+                    if (Volatile.Read(ref _disposed) == 0)
+                    {
+                        IsDialogueWindowVisible = effectiveVisible;
+                    }
+                });
+                return;
+            }
+
+            IsDialogueWindowVisible = effectiveVisible;
+        }
+
+        public void HandleDialogueWindowClosedByUser()
+        {
+            var uiSettings = _observedUiSettings ?? IronworksSettings.Instance?.UiSettings;
+            if (uiSettings != null)
+            {
+                uiSettings.DialogueWindowVisible = false;
+            }
+
+            IsDialogueWindowVisible = false;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            if (_observedUiSettings != null)
+            {
+                _observedUiSettings.PropertyChanged -= OnDialogueVisibilitySettingsChanged;
+            }
+
+            if (_observedChatUiSettings != null)
+            {
+                _observedChatUiSettings.PropertyChanged -= OnDialogueVisibilitySettingsChanged;
+            }
         }
 
         public async Task LoadReleaseNotesAsync(CancellationToken cancellationToken = default)
@@ -84,7 +190,7 @@ namespace IronworksTranslator.ViewModels.Pages
             await _releaseNotesLoadLock.WaitAsync(cancellationToken);
             try
             {
-                if (Volatile.Read(ref _releaseNotesLoaded) != 0)
+                if (Volatile.Read(ref _releaseNotesLoaded) != 0 || _releaseNotesService == null)
                     return;
 
                 ReleaseNotesStatus = Localizer.GetString("dashboard.releases.loading");
@@ -198,7 +304,10 @@ namespace IronworksTranslator.ViewModels.Pages
 
             await RunStartupMiLMMTUpgradePromptAsync();
 
-            await _appUpdateService.CheckForUpdatesWithPromptAsync();
+            if (_appUpdateService != null)
+            {
+                await _appUpdateService.CheckForUpdatesWithPromptAsync();
+            }
         }
 
         private async Task RunStartupMiLMMTUpgradePromptAsync()
@@ -388,11 +497,11 @@ namespace IronworksTranslator.ViewModels.Pages
             InitTranslatorToggle();
             if (IsTranslatorActive)
             {
-                _chatLookupService.Initialize();
+                _chatLookupService?.Initialize();
             }
             else
             {
-                _chatLookupService.Destruct();
+                _chatLookupService?.Destruct();
             }
         }
 
@@ -425,17 +534,93 @@ namespace IronworksTranslator.ViewModels.Pages
 
         [TraceMethod]
         [RelayCommand]
-        public void OnDialogueWindowVisibilityToggle()
+        public Task OnDialogueWindowVisibilityToggleAsync()
         {
-            var dialogueWindow = App.GetService<DialogueWindow>();
-            if (IsDialogueWindowVisible && IronworksSettings.Instance?.ChatUiSettings?.ShowDialogueInChat != true)
+            return ApplyDialogueWindowVisibilityToggleAsync(
+                _observedUiSettings ?? IronworksSettings.Instance?.UiSettings,
+                _observedChatUiSettings ?? IronworksSettings.Instance?.ChatUiSettings,
+                ConfirmDisableDialogueInChatAsync,
+                visible =>
+                {
+                    var dialogueWindow = App.GetService<DialogueWindow>();
+                    if (dialogueWindow != null)
+                    {
+                        TranslationWindowVisibility.SetVisible(dialogueWindow, visible);
+                    }
+                });
+        }
+
+        internal async Task ApplyDialogueWindowVisibilityToggleAsync(
+            UISettings? uiSettings,
+            ChatUISettings? chatUiSettings,
+            Func<Task<bool>> confirmDisableDialogueInChatAsync,
+            Action<bool> setWindowVisible)
+        {
+            if (IsDialogueWindowVisible)
             {
-                TranslationWindowVisibility.SetVisible(dialogueWindow, true);
+                if (chatUiSettings?.ShowDialogueInChat == true)
+                {
+                    var confirmed = await confirmDisableDialogueInChatAsync();
+                    if (!confirmed)
+                    {
+                        IsDialogueWindowVisible = false;
+                        setWindowVisible(false);
+                        return;
+                    }
+
+                    _isApplyingDialogueVisibilityToggle = true;
+                    try
+                    {
+                        if (uiSettings != null)
+                        {
+                            uiSettings.DialogueWindowVisible = true;
+                        }
+
+                        chatUiSettings.ShowDialogueInChat = false;
+                    }
+                    finally
+                    {
+                        _isApplyingDialogueVisibilityToggle = false;
+                    }
+                }
+                else if (uiSettings != null)
+                {
+                    uiSettings.DialogueWindowVisible = true;
+                }
+
+                IsDialogueWindowVisible = true;
+                setWindowVisible(true);
             }
             else
             {
-                TranslationWindowVisibility.SetVisible(dialogueWindow, false);
+                if (chatUiSettings?.ShowDialogueInChat != true && uiSettings != null)
+                {
+                    uiSettings.DialogueWindowVisible = false;
+                }
+
+                IsDialogueWindowVisible = false;
+                setWindowVisible(false);
             }
+        }
+
+        private static async Task<bool> ConfirmDisableDialogueInChatAsync()
+        {
+            var dialog = new Wpf.Ui.Controls.MessageBox
+            {
+                Title = Localizer.GetString("dashboard.dialogue.show"),
+                Content = new TextBlock
+                {
+                    Text = Localizer.GetString("dashboard.dialogue.show.disable_in_chat.confirm"),
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 420,
+                },
+                IsPrimaryButtonEnabled = true,
+                PrimaryButtonText = Localizer.GetString("confirm"),
+                CloseButtonText = Localizer.GetString("cancel"),
+            };
+
+            var result = await dialog.ShowDialogAsync();
+            return result == Wpf.Ui.Controls.MessageBoxResult.Primary;
         }
 
         [TraceMethod]

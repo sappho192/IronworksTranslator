@@ -112,6 +112,11 @@ namespace IronworksTranslator.Views.Windows
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            if (DialogueWindow.ShouldAllowWindowClose(App.IsShutdownRequested, Dispatcher.HasShutdownStarted))
+            {
+                return;
+            }
+
             e.Cancel = true;
             TranslationWindowVisibility.SetVisible(this, false);
             var dashboard = App.GetService<ViewModels.Pages.DashboardViewModel>();
