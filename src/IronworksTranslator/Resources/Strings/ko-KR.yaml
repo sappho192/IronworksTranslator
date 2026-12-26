@@ -39,7 +39,7 @@ translator.fallback.download.notice: "Papago와 DeepL을 사용할 수 없어 �
 translator.fallback.download.failed: "로컬 번역 모델을 받지 못했습니다. 인터넷 연결을 확인해주세요. {0}분 뒤에 다시 시도합니다."
 
 milmmt.upgrade.title: "Anyder v0.1 모델 업데이트"
-milmmt.upgrade.description: "FFXIV 용어집과 8화계 NPC 말투·다국어 품질이 대폭 향상된 새 로컬 번역 엔진 Anyder v0.1 모델({0}, 약 {1:N2} GB)이 출시되었습니다. 지금 다운로드할까요?\n\n'나중에'를 선택하면 기존 모델로 계속 번역할 수 있으며, 설정에서 언제든 Anyder 모델을 다운로드할 수 있습니다."
+milmmt.upgrade.description: "FFXIV 용어집과 8화계 NPC 말투·다국어 품질이 대폭 향상된 새 로컬 번역 엔진 Anyder v0.1 모델({0}, 약 {1:N2} GB)이 출시되었습니다. 지금 다운로드할까요? '나중에'를 선택하면 기존 모델로 계속 번역할 수 있으며, 설정에서 언제든 Anyder 모델을 다운로드할 수 있습니다."
 milmmt.upgrade.download_now: "지금 다운로드"
 milmmt.upgrade.later: "나중에 (기존 모델 계속 사용)"
 milmmt.upgrade.cleanup.title: "이전 로컬 번역 모델 정리"
@@ -72,7 +72,7 @@ dashboard.translator.disabled.description: "번역기를 활성화하여 게임 
 
 dashboard.chat.show: "채팅창 보이기"
 dashboard.dialogue.show: "대사창 보이기"
-dashboard.dialogue.show.disable_in_chat.confirm: "현재 'NPC 대사를 채팅 번역창에 표시' 설정이 켜져 있습니다.\n대사창을 표시하면 해당 설정이 꺼지고 NPC 대사가 별도 대사창에 표시됩니다. 계속하시겠습니까?"
+dashboard.dialogue.show.disable_in_chat.confirm: "현재 'NPC 대사를 채팅 번역창에 표시' 설정이 켜져 있습니다. 대사창을 표시하면 해당 설정이 꺼지고 NPC 대사가 별도 대사창에 표시됩니다. 계속하시겠습니까?"
 dashboard.chat.draggable: "채팅창/대사창 이동 활성화"
 dashboard.chat.resizable: "채팅창/대사창 크기조정 활성화"
 dashboard.chat.position.reset: "채팅창 위치 초기화"
