@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:i18n="http://schemas.lepo.co/i18n/2022/xaml"
+             xmlns:dialogs="clr-namespace:IronworksTranslator.ViewModels.Dialogs"
              MinWidth="440"
              MaxWidth="560">
     <UserControl.Resources>
@@ -89,7 +90,7 @@
                     TextWrapping="Wrap"
                     AcceptsReturn="True"
                     MinLines="2"
-                    MaxLength="1000"/>
+                    MaxLength="{x:Static dialogs:TranslationReportViewModel.MaxTextLength}"/>
 
         <ui:TextBlock Text="{i18n:StringLocalizer chat.report.glossary}"
                       FontTypography="BodyStrong"
@@ -101,6 +102,12 @@
                     MaxLength="500"
                     PlaceholderEnabled="True"
                     PlaceholderText="{i18n:StringLocalizer chat.report.glossary.placeholder}"/>
+        <ui:TextBlock Text="{Binding GlossaryValidationMessage, Mode=OneWay}"
+                      FontTypography="Caption"
+                      Opacity="0.85"
+                      TextWrapping="Wrap"
+                      Margin="0,4,0,0"
+                      Visibility="{Binding HasGlossaryValidationMessage, Converter={StaticResource BoolToVisibility}}"/>
 
         <Expander Expanded="CommentExpander_Expanded"
                   Header="{i18n:StringLocalizer chat.report.comment}"
@@ -111,7 +118,7 @@
                         TextWrapping="Wrap"
                         AcceptsReturn="True"
                         MinLines="2"
-                        MaxLength="500"
+                        MaxLength="{x:Static dialogs:TranslationReportViewModel.MaxCommentLength}"
                         Margin="0,6,0,0"
                         PlaceholderEnabled="True"
                         PlaceholderText="{i18n:StringLocalizer chat.report.comment.placeholder}"/>

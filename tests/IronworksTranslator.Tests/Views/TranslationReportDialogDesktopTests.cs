@@ -68,6 +68,9 @@ public class TranslationReportDialogDesktopTests
                 PumpDispatcher();
 
                 var suggestion = (TextBox)content.FindName("SuggestedTranslationTextBox");
+                var comment = (TextBox)content.FindName("CommentTextBox");
+                Assert.Equal(TranslationReportViewModel.MaxTextLength, suggestion.MaxLength);
+                Assert.Equal(TranslationReportViewModel.MaxCommentLength, comment.MaxLength);
                 Assert.True(suggestion.IsKeyboardFocused, "SuggestedTranslationTextBox should receive initial focus on load.");
                 Assert.Equal(suggestion.Text.Length, suggestion.CaretIndex);
 
@@ -129,7 +132,6 @@ public class TranslationReportDialogDesktopTests
                 // Expanding the collapsed comment section scrolls its text box into view.
                 dialogViewer.ScrollToVerticalOffset(0);
                 PumpDispatcher();
-                var comment = (TextBox)content.FindName("CommentTextBox");
                 var expander = FindVisualDescendants<Expander>(content).Single();
                 expander.IsExpanded = true;
                 PumpDispatcher();

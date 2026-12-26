@@ -55,5 +55,11 @@ public class GlossaryHintParserTests
         var kept = Assert.Single(bounded);
         Assert.Equal(maxLen, kept.Source);
         Assert.Equal(maxLen, kept.Target);
+
+        Assert.False(GlossaryHintParser.TryFindOverlongTermLine($"{maxLen} -> {maxLen}", out _));
+        Assert.True(GlossaryHintParser.TryFindOverlongTermLine($"valid -> ok\n{tooLong} -> ok", out var badSourceLine));
+        Assert.Equal(2, badSourceLine);
+        Assert.True(GlossaryHintParser.TryFindOverlongTermLine($"valid -> ok\n\nok -> {tooLong}", out var badTargetLine));
+        Assert.Equal(3, badTargetLine);
     }
 }

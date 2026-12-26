@@ -90,6 +90,8 @@ namespace IronworksTranslator.ViewModels.Dialogs
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(CanSubmit))]
+        [NotifyPropertyChangedFor(nameof(GlossaryValidationMessage))]
+        [NotifyPropertyChangedFor(nameof(HasGlossaryValidationMessage))]
         private string _glossaryHintText = string.Empty;
 
         [ObservableProperty]
@@ -112,6 +114,18 @@ namespace IronworksTranslator.ViewModels.Dialogs
 
         public bool HasDraftStatusMessage => !string.IsNullOrWhiteSpace(DraftStatusMessage);
 
+        public string GlossaryValidationMessage =>
+            GlossaryHintParser.TryFindOverlongTermLine(GlossaryHintText, out var lineNumber)
+                ? string.Format(_localize("chat.report.glossary.too_long"), GlossaryHintParser.MaxTermLength, lineNumber)
+                : string.Empty;
+
+        public bool HasGlossaryValidationMessage => !string.IsNullOrWhiteSpace(GlossaryValidationMessage);
+
+        public string GetValidationErrorMessage() =>
+            HasGlossaryValidationMessage
+                ? GlossaryValidationMessage
+                : _localize("chat.report.empty_change");
+
         public bool IsDraftEdited => !string.Equals(
             SuggestedTranslation.Trim(),
             _baselineDraft.Trim(),
@@ -124,6 +138,7 @@ namespace IronworksTranslator.ViewModels.Dialogs
             && OriginalTranslation.Length <= MaxTextLength
             && SuggestedTranslation.Trim().Length <= MaxTextLength
             && Comment.Trim().Length <= MaxCommentLength
+            && !GlossaryHintParser.TryFindOverlongTermLine(GlossaryHintText, out _)
             && ((!string.IsNullOrWhiteSpace(SuggestedTranslation)
                     && !string.Equals(SuggestedTranslation.Trim(), OriginalTranslation.Trim(), StringComparison.Ordinal))
                 || GlossaryHintParser.Parse(GlossaryHintText).Count > 0

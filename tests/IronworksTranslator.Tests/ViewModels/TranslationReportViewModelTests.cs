@@ -147,7 +147,13 @@ public class TranslationReportViewModelTests
         var untranslated = new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean);
         Assert.False(TranslationReportViewModel.CanReport(untranslated));
 
-        var untranslatedVm = CreateViewModel(untranslated);
+        untranslated.TranslatedText = "새벽의 혈맹 모두";
+        Assert.True(TranslationReportViewModel.CanReport(untranslated));
+
+        untranslated.TranslatedText = new string('가', 2001);
+        Assert.False(TranslationReportViewModel.CanReport(untranslated));
+
+        var untranslatedVm = CreateViewModel(new TranslationText("暁の血盟の皆", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean));
         untranslatedVm.SuggestedTranslation = "새벽의 혈맹 모두";
         Assert.False(untranslatedVm.CanSubmit);
 
@@ -162,6 +168,28 @@ public class TranslationReportViewModelTests
         Assert.False(validVm.CanSubmit);
         validVm.Comment = new string('c', 1000);
         Assert.True(validVm.CanSubmit);
+    }
+
+    [Fact]
+    public void OverlongGlossaryHint_BlocksSubmitEvenWithValidCommentAndSurfacesLineError()
+    {
+        var vm = new TranslationReportViewModel(
+            CreateChatText(),
+            (_, input, _, _, _) => Task.FromResult(input),
+            isDeepLAvailable: false,
+            key => key == "chat.report.glossary.too_long" ? "max={0},line={1}" : key);
+        vm.Comment = "Valid context note";
+        vm.GlossaryHintText = $"暁の血盟 -> 새벽의 혈맹\n{new string('a', 121)} -> 번역";
+
+        Assert.False(vm.CanSubmit);
+        Assert.True(vm.HasGlossaryValidationMessage);
+        Assert.Equal("max=120,line=2", vm.GlossaryValidationMessage);
+        Assert.Equal("max=120,line=2", vm.GetValidationErrorMessage());
+
+        vm.GlossaryHintText = $"暁の血盟 -> 새벽의 혈맹\n{new string('a', 120)} -> 번역";
+        Assert.True(vm.CanSubmit);
+        Assert.False(vm.HasGlossaryValidationMessage);
+        Assert.Equal(string.Empty, vm.GlossaryValidationMessage);
     }
 
     private static TranslationText CreateChatText(TranslatorEngine engine = TranslatorEngine.Anyder)

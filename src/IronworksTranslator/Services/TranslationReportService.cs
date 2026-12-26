@@ -84,7 +84,7 @@ namespace IronworksTranslator.Services
 
                     if (!viewModel.CanSubmit)
                     {
-                        viewModel.DraftStatusMessage = Localizer.GetString("chat.report.empty_change");
+                        viewModel.DraftStatusMessage = viewModel.GetValidationErrorMessage();
                         continue;
                     }
 

@@ -179,15 +179,27 @@ namespace IronworksTranslator.Models.Settings
 
         public static void FlushPendingSave()
         {
-            FlushPendingSave(AppPaths.SettingsFilePath);
+            FlushPendingSaveCore(AppPaths.SettingsFilePath);
         }
 
         internal static void FlushPendingSave(string settingsFilePath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(settingsFilePath);
+            FlushPendingSaveCore(settingsFilePath);
+        }
+
+        internal static void FlushPendingSaveFromTimer()
+        {
+            FlushPendingSaveCore(explicitSettingsFilePath: null);
+        }
+
+        private static void FlushPendingSaveCore(string? explicitSettingsFilePath)
         {
             lock (SettingsFileLock)
             {
                 _deferredSaveTimer?.Change(Timeout.Infinite, Timeout.Infinite);
                 var pending = _pendingDeferredSaveSettings;
+                var targetPath = explicitSettingsFilePath ?? _pendingDeferredSavePath ?? AppPaths.SettingsFilePath;
                 _pendingDeferredSaveSettings = null;
                 _pendingDeferredSavePath = null;
                 if (pending == null)
@@ -198,7 +210,7 @@ namespace IronworksTranslator.Models.Settings
                 try
                 {
                     WriteSettingsFile(
-                        settingsFilePath,
+                        targetPath,
                         SerializeSettings(pending));
                     _deferredSaveFailureCount = 0;
                 }
@@ -207,14 +219,17 @@ namespace IronworksTranslator.Models.Settings
                     _deferredSaveFailureCount++;
                     if (_deferredSaveFailureCount <= MaxDeferredSaveRetries)
                     {
-                        // Keep the change instead of silently dropping it; a newer request wins if one arrived.
+                        // Keep the change and its target path together; a newer request wins if one arrived.
                         Log.Warning(
                             ex,
                             "Failed to flush pending settings save (attempt {Attempt}); retrying in {RetryDelay}.",
                             _deferredSaveFailureCount,
                             DeferredSaveRetryDelay);
-                        _pendingDeferredSaveSettings ??= pending;
-                        _pendingDeferredSavePath ??= settingsFilePath;
+                        if (_pendingDeferredSaveSettings == null)
+                        {
+                            _pendingDeferredSaveSettings = pending;
+                            _pendingDeferredSavePath = targetPath;
+                        }
                         _deferredSaveTimer?.Change(DeferredSaveRetryDelay, Timeout.InfiniteTimeSpan);
                     }
                     else
@@ -227,17 +242,6 @@ namespace IronworksTranslator.Models.Settings
                     }
                 }
             }
-        }
-
-        private static void FlushPendingSaveFromTimer()
-        {
-            string targetPath;
-            lock (SettingsFileLock)
-            {
-                targetPath = _pendingDeferredSavePath ?? AppPaths.SettingsFilePath;
-            }
-
-            FlushPendingSave(targetPath);
         }
 
         private static void OnDeferredSaveTimerTick(object? state)

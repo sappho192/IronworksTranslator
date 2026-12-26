@@ -617,10 +617,9 @@ public class SettingsTests
     {
         using var tempDirectory = new TempDirectoryScope("ironworks-settings");
         // A regular file used as a parent directory makes the settings write fail deterministically.
-        var blockingFile = tempDirectory.FilePath("not-a-directory");
-        File.WriteAllText(blockingFile, string.Empty);
-        var failingPath = Path.Combine(blockingFile, "settings.yaml");
-        var validPath = tempDirectory.FilePath("settings.yaml");
+        var blockingPath = tempDirectory.FilePath("settings-dir");
+        File.WriteAllText(blockingPath, string.Empty);
+        var targetPath = Path.Combine(blockingPath, "settings.yaml");
 
         var settings = IronworksSettings.DeserializeSettings("""
             ui_settings:
@@ -636,15 +635,16 @@ public class SettingsTests
         try
         {
             IronworksSettings.EnqueuePendingSave(settings);
-            IronworksSettings.FlushPendingSave(failingPath);
+            IronworksSettings.FlushPendingSave(targetPath);
 
-            IronworksSettings.FlushPendingSave(validPath);
-            Assert.True(File.Exists(validPath));
-            Assert.Contains("preset_name: Retry", File.ReadAllText(validPath));
+            File.Delete(blockingPath);
+            IronworksSettings.FlushPendingSaveFromTimer();
+            Assert.True(File.Exists(targetPath));
+            Assert.Contains("preset_name: Retry", File.ReadAllText(targetPath));
 
-            File.Delete(validPath);
-            IronworksSettings.FlushPendingSave(validPath);
-            Assert.False(File.Exists(validPath));
+            File.Delete(targetPath);
+            IronworksSettings.FlushPendingSaveFromTimer();
+            Assert.False(File.Exists(targetPath));
         }
         finally
         {

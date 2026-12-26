@@ -978,6 +978,10 @@ namespace IronworksTranslator.ViewModels.Windows
                 IsEnabled = TranslationReportViewModel.CanReport(text),
             };
             menuItemReport.Click += Report_Click;
+            contextMenu.Opened += (_, _) =>
+            {
+                menuItemReport.IsEnabled = TranslationReportViewModel.CanReport(translationParagraph.Text);
+            };
             contextMenu.Items.Add(menuItemReport);
 
             var menuItemReTranslate = new MenuItem
@@ -1076,10 +1080,17 @@ namespace IronworksTranslator.ViewModels.Windows
             // Create and attach a custom context menu to the paragraph
             var contextMenu = new ContextMenu();
 
-            var menuItem = new MenuItem { Header = Localizer.GetString("chat.report") };
+            var menuItem = new MenuItem
+            {
+                Header = Localizer.GetString("chat.report"),
+                Tag = translationParagraph,
+                IsEnabled = TranslationReportViewModel.CanReport(translationParagraph.Text),
+            };
             menuItem.Click += Report_Click;
-            // Store the Paragraph object in the Tag property of the MenuItem
-            menuItem.Tag = translationParagraph;
+            contextMenu.Opened += (_, _) =>
+            {
+                menuItem.IsEnabled = TranslationReportViewModel.CanReport(translationParagraph.Text);
+            };
             contextMenu.Items.Add(menuItem);
 
             var menuItemReTranslate = new MenuItem
