@@ -84,7 +84,7 @@ namespace IronworksTranslator.Services
 
                     if (!viewModel.CanSubmit)
                     {
-                        viewModel.DraftStatusMessage = viewModel.GetValidationErrorMessage();
+                        viewModel.ApplyBlockedSubmitFeedback();
                         continue;
                     }
 

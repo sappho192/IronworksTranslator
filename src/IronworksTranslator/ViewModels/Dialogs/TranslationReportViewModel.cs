@@ -121,10 +121,32 @@ namespace IronworksTranslator.ViewModels.Dialogs
 
         public bool HasGlossaryValidationMessage => !string.IsNullOrWhiteSpace(GlossaryValidationMessage);
 
-        public string GetValidationErrorMessage() =>
-            HasGlossaryValidationMessage
-                ? GlossaryValidationMessage
+        public void ApplyBlockedSubmitFeedback()
+        {
+            if (CanSubmit)
+            {
+                return;
+            }
+
+            DraftStatusMessage = HasGlossaryValidationMessage
+                ? string.Empty
                 : _localize("chat.report.empty_change");
+        }
+
+        partial void OnSuggestedTranslationChanged(string value) => ClearEmptyChangeStatusIfResolved();
+
+        partial void OnGlossaryHintTextChanged(string value) => ClearEmptyChangeStatusIfResolved();
+
+        partial void OnCommentChanged(string value) => ClearEmptyChangeStatusIfResolved();
+
+        private void ClearEmptyChangeStatusIfResolved()
+        {
+            if ((CanSubmit || HasGlossaryValidationMessage)
+                && string.Equals(DraftStatusMessage, _localize("chat.report.empty_change"), StringComparison.Ordinal))
+            {
+                DraftStatusMessage = string.Empty;
+            }
+        }
 
         public bool IsDraftEdited => !string.Equals(
             SuggestedTranslation.Trim(),

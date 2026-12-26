@@ -171,25 +171,38 @@ public class TranslationReportViewModelTests
     }
 
     [Fact]
-    public void OverlongGlossaryHint_BlocksSubmitEvenWithValidCommentAndSurfacesLineError()
+    public void OverlongGlossaryHint_BlocksSubmitWithoutDuplicatingIntoDraftStatusAndClearsAfterEdit()
     {
         var vm = new TranslationReportViewModel(
             CreateChatText(),
             (_, input, _, _, _) => Task.FromResult(input),
             isDeepLAvailable: false,
             key => key == "chat.report.glossary.too_long" ? "max={0},line={1}" : key);
+
+        vm.ApplyBlockedSubmitFeedback();
+        Assert.Equal("chat.report.empty_change", vm.DraftStatusMessage);
+        Assert.True(vm.HasDraftStatusMessage);
+
         vm.Comment = "Valid context note";
         vm.GlossaryHintText = $"暁の血盟 -> 새벽의 혈맹\n{new string('a', 121)} -> 번역";
 
         Assert.False(vm.CanSubmit);
         Assert.True(vm.HasGlossaryValidationMessage);
         Assert.Equal("max=120,line=2", vm.GlossaryValidationMessage);
-        Assert.Equal("max=120,line=2", vm.GetValidationErrorMessage());
+        Assert.False(vm.HasDraftStatusMessage);
+        Assert.Equal(string.Empty, vm.DraftStatusMessage);
+
+        vm.ApplyBlockedSubmitFeedback();
+        Assert.False(vm.HasDraftStatusMessage);
+        Assert.Equal(string.Empty, vm.DraftStatusMessage);
+        Assert.Equal("max=120,line=2", vm.GlossaryValidationMessage);
 
         vm.GlossaryHintText = $"暁の血盟 -> 새벽의 혈맹\n{new string('a', 120)} -> 번역";
         Assert.True(vm.CanSubmit);
         Assert.False(vm.HasGlossaryValidationMessage);
         Assert.Equal(string.Empty, vm.GlossaryValidationMessage);
+        Assert.False(vm.HasDraftStatusMessage);
+        Assert.Equal(string.Empty, vm.DraftStatusMessage);
     }
 
     private static TranslationText CreateChatText(TranslatorEngine engine = TranslatorEngine.Anyder)
