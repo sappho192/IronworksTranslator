@@ -14,6 +14,8 @@ namespace IronworksTranslator.Helpers
 
         public override string GetEnumName(Type enumType, string name) => _innerTypeDescriptor.GetEnumName(enumType, name);
         public override string GetEnumValue(object enumValue) => _innerTypeDescriptor.GetEnumValue(enumValue);
+        public override bool HasParseMethod(Type type) => _innerTypeDescriptor.HasParseMethod(type);
+        public override object? Parse(string value, Type type) => _innerTypeDescriptor.Parse(value, type);
 
         public override IEnumerable<IPropertyDescriptor> GetProperties(Type type, object? container)
         {
