@@ -112,7 +112,7 @@ namespace IronworksTranslator.ViewModels.Windows
             _ = Task.Run(() => ProcessPendingChatsAsync(chat));
         }
 
-        private static async Task InvokeOnUiThreadAsync(Action action)
+        internal static async Task InvokeOnUiThreadAsync(Action action)
         {
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher == null || dispatcher.HasShutdownStarted)
@@ -219,11 +219,7 @@ namespace IronworksTranslator.ViewModels.Windows
         private async Task ProcessChatBatchAsync(IReadOnlyList<ChatLogItem> chats, TranslatorEngine engine)
         {
             var prepared = new List<PreparedChatItem>(chats.Count);
-            var batchRequests = new List<TranslationBatchRequest>(chats.Count);
-            var requestItemIndices = new List<int>(chats.Count);
             var targetLanguage = IronworksSettings.Instance.TranslatorSettings.ClientLanguage;
-            var targetCode = (TranslationLanguageCode)targetLanguage;
-            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
 
             // Each chat is isolated like ProcessSingleChatAsync: one failing item must not drop the rest of the burst.
             for (var i = 0; i < chats.Count; i++)
@@ -244,46 +240,13 @@ namespace IronworksTranslator.ViewModels.Windows
                     continue;
                 }
 
-                var preparedIndex = prepared.Count;
                 prepared.Add(item);
-
-                if (item.NeedsTranslation && TranslationDispatcher.ShouldDispatch(engine, item.Text.SourceLanguage, targetCode))
-                {
-                    requestItemIndices.Add(preparedIndex);
-                    batchRequests.Add(new TranslationBatchRequest(
-                        item.Text.OriginalText,
-                        (TranslationLanguageCode)item.SourceLanguage,
-                        targetCode,
-                        item.Text.TranslationKind,
-                        item.Text.TranslationKind == MiLMMTTranslationKind.Dialogue ? item.Author : null));
-                }
             }
 
-            if (prepared.Count == 0)
-            {
-                return;
-            }
-
-            if (batchRequests.Count > 0)
-            {
-                try
-                {
-                    var translated = await _translationDispatcher
-                        .TranslateBatchAsync(batchRequests, engine, CancellationToken.None)
-                        .ConfigureAwait(false);
-                    for (var r = 0; r < requestItemIndices.Count && r < translated.Count; r++)
-                    {
-                        var item = prepared[requestItemIndices[r]];
-                        item.Text.TranslatedText = translated[r];
-                        PopulateTranslationMetadata(item.Text, engine, modelProfile);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    // Show the burst untranslated instead of losing every message in it.
-                    Log.Error(ex, "Error while translating chat micro-batch ({Count} items); showing original text.", batchRequests.Count);
-                }
-            }
+            await TranslatePendingBatchAsync(
+                prepared.Where(item => item.NeedsTranslation).Select(item => item.Text),
+                engine, requests => _translationDispatcher.TranslateBatchAsync(requests, engine))
+                .ConfigureAwait(false);
 
             for (var i = 0; i < prepared.Count; i++)
             {
@@ -296,6 +259,35 @@ namespace IronworksTranslator.ViewModels.Windows
                 {
                     Log.Error(ex, "Error while displaying chat message from micro-batch");
                 }
+            }
+        }
+
+        internal static async Task TranslatePendingBatchAsync(
+            IEnumerable<TranslationText> pending, TranslatorEngine engine,
+            Func<IReadOnlyList<TranslationBatchRequest>, Task<IReadOnlyList<string>>> translate)
+        {
+            var items = pending.Where(text => TranslationDispatcher.ShouldDispatch(
+                engine, text.SourceLanguage, text.TargetLanguage)).ToArray();
+            if (items.Length == 0)
+                return;
+
+            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
+            var requests = items.Select(text => new TranslationBatchRequest(
+                text.OriginalText, text.SourceLanguage, text.TargetLanguage, text.TranslationKind,
+                text.OriginalSpeaker)).ToArray();
+            try
+            {
+                var translated = await translate(requests).ConfigureAwait(false);
+                for (var i = 0; i < items.Length && i < translated.Count; i++)
+                {
+                    items[i].TranslatedText = translated[i];
+                    PopulateTranslationMetadata(items[i], engine, modelProfile);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Show the burst untranslated instead of losing every message in it.
+                Log.Error(ex, "Error while translating chat micro-batch ({Count} items); showing original text.", items.Length);
             }
         }
 
@@ -1169,18 +1161,23 @@ namespace IronworksTranslator.ViewModels.Windows
         private async Task ReTranslateParagraphAsync(TranslationParagraph tParagraph, TranslatorEngine api)
         {
             var text = tParagraph.Text;
-            var request = CreateRetranslationRequest(text);
-            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(api);
-            var result = await Task.Run(() => _translationDispatcher.TranslateWithSourceAsync(request, api))
-                .ConfigureAwait(false);
-            if (result == null)
-                return;
+            await RetranslateAsync(text, api,
+                request => _translationDispatcher.TranslateWithSourceAsync(request, api),
+                update => InvokeOnUiThreadAsync(() =>
+                {
+                    update();
+                    ReplaceTextInParagraph(tParagraph.Paragraph, GenerateTranslationText(text, text.Author ?? string.Empty));
+                }));
+        }
 
-            await InvokeOnUiThreadAsync(() =>
-            {
-                ApplyTranslationResult(text, result, api, modelProfile);
-                ReplaceTextInParagraph(tParagraph.Paragraph, GenerateTranslationText(text, text.Author ?? string.Empty));
-            });
+        internal static async Task RetranslateAsync(TranslationText text, TranslatorEngine engine,
+            Func<TranslationBatchRequest, Task<TranslationResult?>> translate, Func<Action, Task> applyOnUi)
+        {
+            var request = CreateRetranslationRequest(text);
+            var modelProfile = AnyderModelProfiles.GetEffectiveProfileForEngine(engine);
+            var result = await Task.Run(() => translate(request)).ConfigureAwait(false);
+            if (result != null)
+                await applyOnUi(() => ApplyTranslationResult(text, result, engine, modelProfile));
         }
 
         private async void DeepLRetranslate_Click(object sender, RoutedEventArgs e)

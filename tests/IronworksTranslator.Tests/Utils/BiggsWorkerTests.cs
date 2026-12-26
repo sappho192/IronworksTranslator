@@ -13,13 +13,13 @@ public class BiggsWorkerTests
     [Fact]
     public async Task SubmitReportAsync_ResolvesEndpointOnceAndPostsV2Payload()
     {
-        var requestedUrls = new List<string>();
+        var requests = new List<(HttpMethod Method, string Url)>();
         string? capturedBody = null;
 
         using var handler = new DelegateHttpMessageHandler(async (request, cancellationToken) =>
         {
             var url = request.RequestUri!.ToString();
-            requestedUrls.Add(url);
+            requests.Add((request.Method, url));
 
             if (url == "https://pointer.test/database.json")
             {
@@ -53,8 +53,10 @@ public class BiggsWorkerTests
         Assert.True(first.IsSuccess);
         Assert.True(second.IsSuccess);
         Assert.Equal(
-            ["https://pointer.test/database.json", "https://worker.test/v2/reports", "https://worker.test/v2/reports"],
-            requestedUrls);
+            [(HttpMethod.Get, "https://pointer.test/database.json"),
+             (HttpMethod.Post, "https://worker.test/v2/reports"),
+             (HttpMethod.Post, "https://worker.test/v2/reports")],
+            requests);
         Assert.NotNull(capturedBody);
 
         using var doc = JsonDocument.Parse(capturedBody);

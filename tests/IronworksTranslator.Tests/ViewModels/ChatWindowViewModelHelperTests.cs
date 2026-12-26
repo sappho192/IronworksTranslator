@@ -148,24 +148,41 @@ public class ChatWindowViewModelHelperTests
         Assert.Equal(expected, DialogueWindow.ShouldTranslateMemoryDialogue(method, channel));
     }
 
-    [Fact]
-    public void Retranslation_PreservesReportedLanguagePairAfterTargetChange()
+    [Theory]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, true)]
+    public async Task MemoryDialogue_ChecksChannelBeforeTranslationAndAtDisplay(
+        bool initiallyEnabled, bool enabledAtCompletion, bool stayEnabledOnUi, bool shouldDisplay)
     {
         using var scope = IronworksSettings.SuppressAutoSave();
-        var previous = IronworksSettings.Instance;
-        try
-        {
-            IronworksSettings.Instance = IronworksSettings.CreateDefault();
-            var text = new TranslationText("テスト", TranslationLanguageCode.Japanese, TranslationLanguageCode.Korean);
-            IronworksSettings.Instance.TranslatorSettings!.ClientLanguage = ClientLanguage.English;
-            var request = ChatWindowViewModel.CreateRetranslationRequest(text);
-            Assert.Equal(text.OriginalText, request.Input);
-            Assert.Equal(text.SourceLanguage, request.SourceLanguage);
-            Assert.Equal(text.TargetLanguage, request.TargetLanguage);
-        }
-        finally
-        {
-            IronworksSettings.Instance = previous;
-        }
+        var channel = new ChatChannel { Show = initiallyEnabled };
+        var settings = new TranslatorSettings { DialogueTranslationMethod = DialogueTranslationMethod.MemorySearch };
+        var pending = new TaskCompletionSource<TranslationText?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var text = new TranslationText("Sample", TranslationLanguageCode.English, TranslationLanguageCode.Korean);
+        TranslationText? displayed = null;
+        var started = false;
+
+        var delivery = DialogueWindow.DeliverMemoryDialogueAsync(channel, settings,
+            () =>
+            {
+                started = true;
+                return pending.Task;
+            },
+            update =>
+            {
+                if (!stayEnabledOnUi)
+                    channel.Show = false;
+                update();
+                return Task.CompletedTask;
+            },
+            item => displayed = item);
+
+        channel.Show = enabledAtCompletion;
+        pending.SetResult(text);
+        await delivery.WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(initiallyEnabled, started);
+        Assert.Same(shouldDisplay ? text : null, displayed);
     }
 }

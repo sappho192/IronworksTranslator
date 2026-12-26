@@ -24,6 +24,14 @@ namespace IronworksTranslator.Utils.Translator
         private string? activeApiKey;
         private int currentApiKeyIndex;
         private int disposed;
+        private readonly Func<HttpClientAndDisposeFlag>? clientFactory;
+
+        public DeepLAPITranslator() { }
+
+        internal DeepLAPITranslator(Func<HttpClientAndDisposeFlag> clientFactory)
+        {
+            this.clientFactory = clientFactory;
+        }
 
         public override string Translate(string input, TranslationLanguageCode sourceLanguage, TranslationLanguageCode targetLanguage)
         {
@@ -272,6 +280,9 @@ namespace IronworksTranslator.Utils.Translator
                         AppVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0"
                     }
                 };
+
+                if (clientFactory != null)
+                    options.ClientFactory = clientFactory;
 
                 DeepL.Translator candidate;
                 try
