@@ -69,6 +69,8 @@ namespace IronworksTranslator.Utils.Translator
             this.glossaryService = glossaryService;
         }
 
+        public KoreanParticleNormalizerMode ParticleNormalizerMode { get; set; } = KoreanParticleNormalizerMode.Active;
+
         public override TranslationLanguageCode[] SupportedSourceLanguages => translationLanguages;
         public override TranslationLanguageCode[] SupportedTargetLanguages => translationLanguages;
 
@@ -286,7 +288,7 @@ namespace IronworksTranslator.Utils.Translator
                     () => activeSession.Infer(prompt, maxTokens, timeout.Token, targetLanguage),
                     timeout.Token).ConfigureAwait(false);
 
-                var output = StripStops(rawOutput).Trim();
+                var output = PostProcessOutput(rawOutput, targetLanguage, matchedTerms, ParticleNormalizerMode);
                 if (string.IsNullOrWhiteSpace(output))
                 {
                     return input;
@@ -523,6 +525,7 @@ namespace IronworksTranslator.Utils.Translator
                 }
 
                 var batchItems = new MiLMMTBatchItem[missPositions.Count];
+                var batchMatchedTerms = new IReadOnlyList<MiLMMTGlossaryTerm>[missPositions.Count];
                 for (var m = 0; m < missPositions.Count; m++)
                 {
                     var p = missPositions[m];
@@ -530,6 +533,7 @@ namespace IronworksTranslator.Utils.Translator
                     var matchedTerms = glossaryMatcher != null
                         ? glossaryMatcher.Match(req.SourceLanguage, req.TargetLanguage, req.Input)
                         : [];
+                    batchMatchedTerms[m] = matchedTerms;
                     var prompt = RenderPrompt(
                         req.SourceLanguage,
                         req.TargetLanguage,
@@ -551,7 +555,11 @@ namespace IronworksTranslator.Utils.Translator
                     var p = missPositions[m];
                     var reqIdx = pendingIndices[p];
                     var key = pendingKeys[p];
-                    var output = StripStops(rawOutputs[m]).Trim();
+                    var output = PostProcessOutput(
+                        rawOutputs[m],
+                        requests[reqIdx].TargetLanguage,
+                        batchMatchedTerms[m],
+                        ParticleNormalizerMode);
                     if (string.IsNullOrWhiteSpace(output))
                     {
                         continue;
@@ -892,6 +900,33 @@ namespace IronworksTranslator.Utils.Translator
             }
 
             return sanitized;
+        }
+
+        internal static string PostProcessOutput(
+            string rawOutput,
+            TranslationLanguageCode targetLanguage,
+            IReadOnlyList<MiLMMTGlossaryTerm>? matchedTerms = null,
+            KoreanParticleNormalizerMode particleMode = KoreanParticleNormalizerMode.Active)
+        {
+            var output = StripStops(rawOutput).Trim();
+            if (string.IsNullOrWhiteSpace(output)
+                || targetLanguage != TranslationLanguageCode.Korean
+                || particleMode == KoreanParticleNormalizerMode.Disabled)
+            {
+                return output;
+            }
+
+            var normResult = MiLMMTKoreanParticleNormalizer.Default.Normalize(output, matchedTerms, particleMode);
+            if (normResult.DetectedEdits.Count > 0)
+            {
+                Log.Debug(
+                    "MiLMMT Korean particle normalizer ({Mode}): detected {EditCount} closed-class particle adjustment(s) (applied={Applied}).",
+                    particleMode,
+                    normResult.DetectedEdits.Count,
+                    normResult.AppliedToOutput);
+            }
+
+            return normResult.OutputText;
         }
 
         internal static string StripStops(string text)

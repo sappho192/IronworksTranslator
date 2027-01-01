@@ -1,0 +1,12 @@
+[
+  {"id": "gj_01", "text": "솔직히 패치 이후로는 ChronoMesh이 엄청 빨라요.", "glossary": [["ChronoMesh", "ChronoMesh"]], "expect_verdict": "HARD_FAIL", "expect_normalized": "솔직히 패치 이후로는 ChronoMesh가 엄청 빨라요."},
+  {"id": "gj_02", "text": "Project Heliotrope가 Steam Deck와 동시에 출시됩니다.", "glossary": [["Project Heliotrope", "Project Heliotrope"], ["Steam Deck", "Steam Deck"]], "expect_verdict": "HARD_FAIL", "expect_normalized": "Project Heliotrope가 Steam Deck과 동시에 출시됩니다."},
+  {"id": "gj_03", "text": "사전 check가 끝나면 Break가 걸리지 않고 Leak가 사라집니다.", "glossary": [["check", "check"], ["Break", "Break"], ["Leak", "Leak"]], "expect_verdict": "PASS", "expect_normalized": "사전 check가 끝나면 Break가 걸리지 않고 Leak가 사라집니다."},
+  {"id": "gj_04", "text": "새 Prototype이 오늘 knock가 없이 배포되었습니다.", "glossary": [["Prototype", "Prototype"], ["knock", "knock"]], "expect_verdict": "PASS", "expect_normalized": "새 Prototype이 오늘 knock가 없이 배포되었습니다."},
+  {"id": "gj_05", "text": "이번 릴리스는 v2.0로 업그레이드하고 v2.1으로 롤백하지 마세요.", "glossary": [], "expect_verdict": "HARD_FAIL", "expect_normalized": "이번 릴리스는 v2.0으로 업그레이드하고 v2.1로 롤백하지 마세요."},
+  {"id": "gj_06", "text": "내부 API을 호출하고 PostgreSQL를 초기화했습니다.", "glossary": [["API", "API"], ["PostgreSQL", "PostgreSQL"]], "expect_verdict": "HARD_FAIL", "expect_normalized": "내부 API를 호출하고 PostgreSQL을 초기화했습니다."},
+  {"id": "gj_07", "text": "미등재 고유명사 Klarblick가 정상 처리되었습니다.", "glossary": [["Klarblick", "Klarblick"]], "expect_verdict": "ABSTAIN", "expect_normalized": "미등재 고유명사 Klarblick가 정상 처리되었습니다."},
+  {"id": "gj_08", "text": "일반 한글 문장의 모듈으로 적힌 오타는 활성 용어집이 아니면 런타임 정규화기가 건드리지 않습니다.", "glossary": [], "expect_verdict": "HARD_FAIL", "expect_normalized": "일반 한글 문장의 모듈으로 적힌 오타는 활성 용어집이 아니면 런타임 정규화기가 건드리지 않습니다."},
+  {"id": "gj_09", "text": "별그림자 카페과 서점을 방문했어요.", "glossary": [["星影カフェ", "별그림자 카페"]], "expect_verdict": "HARD_FAIL", "expect_normalized": "별그림자 카페와 서점을 방문했어요."},
+  {"id": "gj_10", "text": "문서 링크 https://docs.example.com/v2.0로 접속하거나 `Steam Deck와` 코드 스팬은 원문 그대로 보존합니다.", "glossary": [["Steam Deck", "Steam Deck"]], "expect_verdict": "PASS", "expect_normalized": "문서 링크 https://docs.example.com/v2.0로 접속하거나 `Steam Deck와` 코드 스팬은 원문 그대로 보존합니다."}
+]
